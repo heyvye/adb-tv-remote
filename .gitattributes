@@ -1,0 +1,9 @@
+* text=auto
+
+# 脚本必须固定换行符，否则 Windows 上 clone 后 ./start.sh 会因 CRLF 无法执行
+*.py text eol=lf
+*.sh text eol=lf
+*.bat text eol=crlf
+*.md text eol=lf
+
+*.png binary

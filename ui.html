@@ -1,0 +1,1101 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>安卓 ADB 电视遥控器</title>
+<style>
+:root{
+  --bg:#070a0e;
+  --bg-grad-1:#0d1420;
+  --bg-grad-2:#070a0e;
+  --panel:#101720;
+  --panel-2:#151e29;
+  --panel-3:#1a2532;
+  --line:#2b3a4c;
+  --line-soft:#17212d;
+  --text:#e3edf9;
+  --text-2:#b6c8dc;
+  --dim:#718799;
+  --accent:#35a7ff;
+  --accent-2:#2ee6c5;
+  --danger:#ff5d74;
+  --shadow:0 18px 40px rgba(0,0,0,.55);
+  --key-top:#26313f;
+  --key-bottom:#1b2430;
+  --key-text:#e4eefa;
+}
+html[data-theme="light"]{
+  --bg:#e8eef7;
+  --bg-grad-1:#f4f8fd;
+  --bg-grad-2:#e6ecf6;
+  --panel:#ffffff;
+  --panel-2:#f5f8fc;
+  --panel-3:#eaf0f8;
+  --line:#dae3ef;
+  --line-soft:#e8eef6;
+  --text:#16222f;
+  --text-2:#3b4d61;
+  --dim:#7a8da1;
+  --accent:#1f6feb;
+  --accent-2:#0fa88f;
+  --danger:#e0364f;
+  --shadow:0 16px 36px rgba(31,60,100,.14);
+  --key-top:#fdfeff;
+  --key-bottom:#e8f0fa;
+  --key-text:#16222f;
+}
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{
+  margin:0;
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--text);
+  background:
+    radial-gradient(1100px 620px at 12% -8%, var(--bg-grad-1), transparent 62%),
+    radial-gradient(900px 520px at 96% 106%, rgba(46,230,197,.07), transparent 60%),
+    var(--bg-grad-2);
+  transition:background .3s, color .3s;
+  -webkit-font-smoothing:antialiased;
+}
+
+/* ---------- 顶栏 ---------- */
+.topbar{
+  position:relative;z-index:100;
+  border-bottom:1px solid var(--line-soft);
+  backdrop-filter:blur(8px);
+}
+.topbar-inner{
+  max-width:1200px;margin:0 auto;padding:16px 26px;
+  display:flex;align-items:center;gap:14px;flex-wrap:wrap;
+}
+.logo{display:flex;align-items:center;gap:11px;}
+.logo-mark{
+  width:30px;height:30px;border-radius:9px;
+  background:linear-gradient(145deg,var(--accent),#1b4f7d 85%);
+  box-shadow:0 4px 14px rgba(53,167,255,.34);
+  display:grid;place-items:center;
+}
+.logo-mark svg{width:17px;height:17px;fill:#fff;}
+.logo-text{font-size:15px;font-weight:650;letter-spacing:.02em;}
+.logo-sub{font-size:11px;color:var(--dim);letter-spacing:.14em;text-transform:uppercase;}
+.spacer{flex:1;}
+
+.status{
+  display:flex;align-items:center;gap:8px;
+  font-size:12.5px;color:var(--text-2);
+  padding:6px 12px;border-radius:999px;
+  background:var(--panel-2);border:1px solid var(--line);
+}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--dim);transition:.2s;}
+.dot.on{background:var(--accent-2);box-shadow:0 0 0 3px rgba(46,230,197,.16);}
+.dot.off{background:var(--danger);box-shadow:0 0 0 3px rgba(255,93,116,.16);}
+
+.device-select{position:relative;flex:none;}
+.device-trigger{
+  display:flex;align-items:center;gap:8px;
+  min-width:210px;height:34px;padding:0 10px;cursor:pointer;
+  background:var(--panel-2);border:1px solid var(--line);
+  border-radius:10px;color:var(--text);
+  font-family:inherit;font-size:12.5px;outline:none;transition:.15s;
+}
+.device-trigger:hover{border-color:#2c3f55;}
+.device-trigger:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(53,167,255,.14);}
+.device-trigger .dev-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;}
+.dev-caret{font-size:10px;line-height:1;color:var(--dim);transition:transform .15s;}
+.device-select.open .dev-caret{transform:rotate(180deg);}
+.device-menu{
+  position:absolute;right:0;top:calc(100% + 6px);z-index:80;
+  min-width:330px;padding:5px;
+  background:var(--panel-2);border:1px solid var(--line);
+  border-radius:11px;box-shadow:0 14px 32px rgba(0,0,0,.45);
+}
+.device-menu[hidden]{display:none;}
+.device-opt{
+  display:flex;align-items:center;gap:8px;width:100%;
+  padding:8px 10px;border:0;border-radius:7px;cursor:pointer;
+  background:transparent;color:var(--text);
+  font-family:inherit;font-size:12px;text-align:left;
+}
+.device-opt:hover{background:var(--panel-3);}
+.device-opt.sel{background:rgba(53,167,255,.12);}
+.device-opt .dev-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.device-empty{padding:10px;color:var(--dim);font-size:11.5px;}
+.dev-link{
+  flex:none;font-size:10px;font-weight:600;letter-spacing:.04em;
+  padding:2px 6px;border-radius:5px;white-space:nowrap;
+}
+.dev-link.usb{color:#2ee6c5;background:rgba(46,230,197,.12);border:1px solid rgba(46,230,197,.28);}
+.dev-link.wifi{color:#35a7ff;background:rgba(53,167,255,.12);border:1px solid rgba(53,167,255,.3);}
+html[data-theme="light"] .dev-link.usb{color:#0a8f76;background:rgba(15,168,143,.1);border-color:rgba(15,168,143,.3);}
+html[data-theme="light"] .dev-link.wifi{color:#1f6feb;background:rgba(31,111,235,.1);border-color:rgba(31,111,235,.3);}
+.dev-link.bad.usb,.dev-link.bad.wifi{color:#ff6b6b;background:rgba(255,107,107,.12);border:1px solid rgba(255,107,107,.3);}
+html[data-theme="light"] .dev-link.bad.usb,html[data-theme="light"] .dev-link.bad.wifi{color:#d93a3a;background:rgba(217,58,58,.1);border-color:rgba(217,58,58,.3);}
+
+.icon-btn{
+  width:34px;height:34px;border-radius:10px;cursor:pointer;
+  background:var(--panel-2);border:1px solid var(--line);color:var(--text-2);
+  display:grid;place-items:center;transition:.15s;
+}
+.icon-btn:hover{border-color:#2c3f55;color:var(--text);}
+.icon-btn svg{width:16px;height:16px;fill:currentColor;}
+.icon-btn.sm{width:28px;height:28px;border-radius:8px;}
+
+/* ---------- 主体 ---------- */
+.app{
+  max-width:1200px;margin:0 auto;padding:22px 26px 40px;
+  display:grid;grid-template-columns:minmax(0,1fr) 356px;gap:22px;align-items:start;
+}
+.side-stage{align-self:stretch;display:flex;flex-direction:column;min-width:0;}
+.side-stage > .card:last-child{flex:1;display:flex;flex-direction:column;min-height:0;}
+@media (max-width:1000px){
+  .app{grid-template-columns:1fr;}
+  .side-pad{order:-1;}
+}
+
+.card{
+  background:var(--panel);border:1px solid var(--line-soft);
+  border-radius:18px;box-shadow:var(--shadow);overflow:hidden;
+}
+.card.mb{margin-bottom:18px;}
+.card-head{
+  display:flex;align-items:center;gap:10px;
+  padding:13px 18px;border-bottom:1px solid var(--line-soft);
+  font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim);
+  font-weight:600;
+}
+.card-head .spacer{flex:1;}
+
+/* ---------- 设备状态 ---------- */
+.pill-row{display:flex;flex-wrap:wrap;gap:10px;padding:16px 18px 6px;}
+.pill{
+  display:flex;flex-direction:column;gap:6px;
+  padding:11px 16px;border-radius:12px;
+  background:var(--panel-2);border:1px solid var(--line-soft);
+  min-width:140px;flex:1;
+}
+.pill .k{font-size:10.5px;letter-spacing:.11em;color:var(--dim);text-transform:uppercase;}
+.pill .v{font-size:13.5px;color:var(--text);word-break:break-all;}
+.pill .v.state-ok{color:#2ee6c5;}
+.pill .v.state-bad{color:#ff6b6b;}
+html[data-theme="light"] .pill .v.state-ok{color:#0a8f76;}
+html[data-theme="light"] .pill .v.state-bad{color:#d93a3a;}
+.activity-box{
+  margin:12px 18px 18px;padding:14px 16px;border-radius:13px;
+  background:linear-gradient(180deg,rgba(53,167,255,.08),rgba(53,167,255,.02));
+  border:1px solid rgba(53,167,255,.2);
+}
+html[data-theme="light"] .activity-box{
+  background:linear-gradient(180deg,rgba(31,111,235,.07),rgba(31,111,235,.015));
+  border:1px solid rgba(31,111,235,.18);
+}
+.activity-box .k{
+  font-size:10.5px;letter-spacing:.11em;color:var(--dim);
+  text-transform:uppercase;margin-bottom:8px;
+}
+.activity-box .v{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:13px;color:var(--accent);word-break:break-all;line-height:1.65;
+}
+
+/* ---------- 日志 ---------- */
+.log{
+  flex:1;min-height:200px;overflow-y:auto;padding:10px 14px;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:11.5px;line-height:1.75;color:var(--text-2);
+  background:var(--panel-2);
+}
+.log::-webkit-scrollbar{width:8px;}
+.log::-webkit-scrollbar-thumb{background:var(--line);border-radius:4px;}
+.log-row{display:grid;grid-template-columns:auto 150px minmax(0,1fr);gap:9px;white-space:nowrap;}
+.log-t{color:var(--dim);}
+.log-k{color:var(--accent);overflow:hidden;text-overflow:ellipsis;}
+@media (max-width:1180px){.log-row{grid-template-columns:auto auto minmax(0,1fr);}}
+.log-m{color:var(--dim);overflow:hidden;text-overflow:ellipsis;}
+.log-m.err{color:var(--danger);}
+
+/* ---------- 遥控器 ---------- */
+.side-pad{position:sticky;top:18px;}
+.remote{padding:18px 20px 20px;}
+.remote-brand{
+  display:flex;align-items:center;justify-content:space-between;
+  margin-bottom:16px;
+}
+.remote-brand .t{font-size:11px;letter-spacing:.22em;color:var(--dim);text-transform:uppercase;}
+.remote-brand .n{font-size:15px;font-weight:650;letter-spacing:.03em;margin-top:3px;}
+.chip{
+  font-size:10.5px;padding:4px 9px;border-radius:999px;
+  background:rgba(46,230,197,.1);color:var(--accent-2);
+  border:1px solid rgba(46,230,197,.28);letter-spacing:.06em;
+}
+
+.dpad{
+  width:252px;height:252px;margin:46px auto 46px;
+  display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
+  gap:9px;padding:14px;border-radius:50%;
+  background:radial-gradient(circle at 32% 22%, var(--panel-3), var(--panel) 72%);
+  border:1px solid var(--line);
+  box-shadow:
+    0 16px 34px rgba(0,0,0,.42),
+    0 1px 0 rgba(255,255,255,.05) inset,
+    0 -14px 26px rgba(0,0,0,.24) inset;
+}
+html[data-theme="light"] .dpad{
+  box-shadow:0 14px 30px rgba(31,60,100,.16), 0 1px 0 #fff inset, 0 -10px 20px rgba(31,60,100,.06) inset;
+}
+
+.key{
+  position:relative;border:1px solid var(--line);
+  background:linear-gradient(180deg,var(--key-top),var(--key-bottom));
+  color:var(--key-text);border-radius:13px;
+  font-family:inherit;font-size:13px;font-weight:530;
+  letter-spacing:.02em;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  min-height:46px;padding:0 8px;line-height:1.15;
+  user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent;
+  touch-action:none;
+  transition:transform .07s ease, box-shadow .16s, border-color .16s, background .16s, color .16s;
+  box-shadow:0 1px 0 rgba(255,255,255,.045) inset, 0 3px 8px rgba(0,0,0,.28);
+}
+html[data-theme="light"] .key{box-shadow:0 1px 0 #fff inset, 0 2px 6px rgba(31,60,100,.09);}
+.key:hover{border-color:#48627d;}
+html[data-theme="light"] .key:hover{border-color:#b9cbe0;}
+.key:active,.key.pressed{
+  transform:translateY(1px) scale(.982);
+  border-color:var(--accent);
+  color:#eaf6ff;
+  background:linear-gradient(180deg,#1c3049,#141d28);
+  box-shadow:0 0 0 1px rgba(53,167,255,.4), 0 0 22px rgba(53,167,255,.18) inset;
+}
+html[data-theme="light"] .key:active,
+html[data-theme="light"] .key.pressed{
+  color:#0f3557;
+  background:linear-gradient(180deg,#dcecff,#c9e0f8);
+  box-shadow:0 0 0 1px rgba(31,111,235,.35) inset;
+}
+.key-group{display:flex;flex-direction:column;align-items:center;gap:6px;}
+.key .kbd{
+  display:block;
+  padding:2.5px 5px;border-radius:3px;
+  font-size:11px;line-height:1;font-weight:500;letter-spacing:.03em;
+  color:var(--text-2);
+  background:rgba(255,255,255,.09);
+  border:1px solid rgba(255,255,255,.14);
+  box-shadow:0 1px 0 rgba(255,255,255,.06) inset;
+  white-space:nowrap;pointer-events:none;
+}
+html[data-theme="light"] .key .kbd{
+  color:var(--dim);
+  background:rgba(31,60,100,.07);
+  border-color:rgba(31,60,100,.16);
+  box-shadow:none;
+}
+.key:hover .kbd{border-color:var(--line);}
+.key:active .kbd,.key.pressed .kbd{
+  color:#a9d3f5;border-color:rgba(53,167,255,.35);background:rgba(53,167,255,.1);
+}
+html[data-theme="light"] .key:active .kbd,
+html[data-theme="light"] .key.pressed .kbd{
+  color:#1b5c92;border-color:rgba(31,111,235,.3);background:rgba(31,111,235,.08);
+}
+
+.dpad .key{border-radius:16px;min-height:0;margin:1px;padding:0;}
+.dpad .up{grid-area:1/2;}
+.dpad .left{grid-area:2/1;}
+.dpad .right{grid-area:2/3;}
+.dpad .down{grid-area:3/2;}
+.dpad .ok{
+  grid-area:2/2;border-radius:50%;
+  background:radial-gradient(circle at 35% 26%, #2a5c8c, #12243a 74%);
+  border:1px solid #3a6d9c;color:#d3e9ff;font-weight:650;letter-spacing:.1em;
+  box-shadow:0 6px 16px rgba(0,0,0,.45), 0 0 26px rgba(53,167,255,.16), 0 1px 0 rgba(255,255,255,.12) inset;
+}
+html[data-theme="light"] .dpad .ok{
+  background:radial-gradient(circle at 35% 26%, #ffffff, #cfe2f8 78%);
+  border:1px solid #a9c6e4;color:#1d4e7d;
+  box-shadow:0 5px 14px rgba(31,60,100,.18), 0 1px 0 #fff inset;
+}
+.dpad .ok:active,.dpad .ok.pressed{
+  background:radial-gradient(circle at 35% 26%, #3d7fbd, #163053 74%);
+}
+.arrow{font-size:15px;line-height:1;opacity:.9;}
+.key .kbd.kbd-enter{font-weight:600;}
+.pad-row{width:252px;margin:0 auto 18px;display:flex;justify-content:space-between;gap:12px;}
+.pad-row .key{width:76px;height:76px;border-radius:20px;}
+
+.divider{height:1px;background:var(--line-soft);margin:14px 0;}
+
+.key-wide{
+  width:252px;height:44px;min-height:44px;flex-direction:row;gap:8px;
+  padding:0 12px;border-radius:12px;font-size:12.5px;
+  margin:0 auto;
+}
+.key-wide .kbd{font-size:10px;padding:2px 6px;margin-left:2px;}
+
+.hint-row{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin-top:14px;padding-top:12px;border-top:1px solid var(--line-soft);
+}
+.hint{font-size:11px;color:var(--dim);line-height:1.6;}
+
+.rate-select{position:relative;flex:none;}
+.rate-trigger{
+  display:flex;align-items:center;gap:8px;
+  height:32px;padding:0 9px;cursor:pointer;
+  background:var(--panel-2);border:1px solid var(--line);
+  border-radius:9px;font-family:inherit;font-size:11px;
+  letter-spacing:.04em;color:var(--text-2);transition:.15s;
+}
+.rate-trigger:hover{border-color:#48627d;color:var(--text);}
+html[data-theme="light"] .rate-trigger:hover{border-color:#b9cbe0;}
+.rate-label{color:var(--dim);}
+.rate-sep{width:1px;height:13px;background:var(--line);}
+.rate-val{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:11.5px;color:var(--accent);min-width:44px;text-align:right;
+}
+.rate-caret{font-size:10px;line-height:1;color:var(--dim);transition:transform .15s;}
+.rate-select.open .rate-caret{transform:rotate(180deg);}
+.rate-menu{
+  position:absolute;right:-20px;bottom:calc(100% + 6px);z-index:60;
+  width:178px;padding:5px;
+  background:var(--panel-2);border:1px solid var(--line);
+  border-radius:11px;box-shadow:0 14px 32px rgba(0,0,0,.45);
+}
+.rate-menu[hidden]{display:none;}
+.rate-opt{
+  display:block;width:100%;text-align:left;cursor:pointer;
+  padding:7px 10px;border:0;border-radius:7px;
+  background:transparent;color:var(--text-2);
+  font-family:inherit;font-size:11.5px;font-variant-numeric:tabular-nums;
+}
+.rate-opt:hover{background:var(--panel-3);color:var(--text);}
+.rate-opt.active{color:var(--accent);background:rgba(53,167,255,.12);}
+html[data-theme="light"] .rate-opt.active{color:#1f6feb;background:rgba(31,111,235,.1);}
+
+/* ---------------- 常用键值弹窗 ---------------- */
+.modal{position:fixed;inset:0;z-index:200;}
+.modal[hidden]{display:none;}
+.modal-mask{position:absolute;inset:0;background:transparent;}
+.modal-box{
+  position:absolute;
+  background:linear-gradient(180deg,var(--panel-2),var(--panel));
+  border:1px solid var(--line);border-radius:16px;overflow:hidden;
+  box-shadow:0 18px 46px rgba(0,0,0,.5);
+  display:flex;flex-direction:column;
+}
+.modal-head{
+  display:flex;align-items:flex-start;justify-content:space-between;gap:16px;
+  padding:12px 14px 10px;border-bottom:1px solid var(--line-soft);flex:none;
+}
+.modal-head .t{font-size:14px;font-weight:600;color:var(--text);letter-spacing:.01em;}
+.modal-head .n{font-size:11px;color:var(--dim);margin-top:4px;letter-spacing:.02em;}
+.btn-x{
+  flex:none;width:28px;height:28px;border-radius:9px;cursor:pointer;
+  border:1px solid var(--line);background:transparent;color:var(--text-2);
+  font-size:12px;line-height:1;font-family:inherit;transition:.15s;
+}
+.btn-x:hover{background:var(--panel-3);color:var(--text);border-color:#48627d;}
+
+.kc-grid{display:grid;grid-template-columns:1fr 1fr;gap:0;padding:10px 12px 12px;flex:1;min-height:0;overflow-y:auto;}
+.kc-col{display:flex;flex-direction:column;padding-right:12px;}
+.kc-col:nth-child(2){border-left:1px solid var(--line-soft);padding-right:0;padding-left:12px;}
+.kc-row{
+  display:grid;grid-template-columns:44px 116px 1fr;align-items:center;gap:6px;
+  height:31px;flex:none;
+}
+.kc-btn{
+  width:44px;height:23px;border-radius:7px;cursor:pointer;
+  border:1px solid var(--line);
+  background:linear-gradient(180deg,var(--key-top),var(--key-bottom));
+  color:var(--key-text);font-family:inherit;font-size:11.5px;font-weight:550;
+  font-variant-numeric:tabular-nums;line-height:1;transition:.12s;
+}
+.kc-btn:hover{border-color:var(--accent);color:#eaf6ff;}
+.kc-btn.sent{border-color:var(--accent);background:rgba(53,167,255,.22);color:#e6f4ff;}
+html[data-theme="light"] .kc-btn:hover{border-color:#1f6feb;color:#0f3557;}
+html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;color:#0f3557;}
+.kc-name{
+  font-size:10px;color:var(--text-2);letter-spacing:0;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
+.kc-desc{font-size:11px;color:var(--dim);white-space:nowrap;}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+<div class="topbar-inner">
+  <div class="logo">
+    <div class="logo-mark">
+      <svg viewBox="0 0 24 24"><path d="M21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6l-2 3v1h10v-1l-2-3h6a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 14H3V5h18v12Z"/></svg>
+    </div>
+    <div>
+      <div class="logo-text">ADB 遥控器</div>
+      <div class="logo-sub">ADB Remote</div>
+    </div>
+  </div>
+
+  <div class="spacer"></div>
+
+  <div class="status">
+    <span class="dot" id="dot"></span>
+    <span id="statusText">检测中…</span>
+  </div>
+
+  <div class="device-select" id="deviceSelectWrap">
+    <button class="device-trigger" id="deviceTrigger" type="button" aria-haspopup="listbox" aria-expanded="false"></button>
+    <div class="device-menu" id="deviceMenu" role="listbox" hidden></div>
+  </div>
+
+  <button class="icon-btn" id="btnRefresh" title="刷新设备">
+    <svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35Z"/></svg>
+  </button>
+
+  <button class="icon-btn" id="btnTheme" title="切换主题">
+    <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z"/></svg>
+  </button>
+</div>
+</div>
+
+<div class="app">
+
+  <!-- 左侧：设备状态 + 日志 -->
+  <div class="side-stage">
+    <div class="card mb">
+      <div class="card-head">
+        <span>设备状态</span>
+        <div class="spacer"></div>
+        <button class="icon-btn sm" id="btnRefreshInfo" title="刷新设备信息">
+          <svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35Z"/></svg>
+        </button>
+      </div>
+      <div class="pill-row">
+        <div class="pill">
+          <div class="k">机型</div>
+          <div class="v" id="mModel">—</div>
+        </div>
+        <div class="pill">
+          <div class="k">Android</div>
+          <div class="v" id="mAndroid">—</div>
+        </div>
+        <div class="pill">
+          <div class="k">设备</div>
+          <div class="v" id="mSerial">—</div>
+        </div>
+        <div class="pill">
+          <div class="k">状态</div>
+          <div class="v" id="mState">—</div>
+        </div>
+      </div>
+      <div class="activity-box">
+        <div class="k">当前 Activity</div>
+        <div class="v" id="mActivity">—</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <span>操作日志</span>
+        <div class="spacer"></div>
+        <button class="icon-btn sm" id="btnClearLog" title="清空">
+          <svg viewBox="0 0 24 24"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6v12ZM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4Z"/></svg>
+        </button>
+      </div>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <!-- 右侧：遥控器 -->
+  <div class="side-pad">
+    <div class="card">
+      <div class="remote">
+        <div class="remote-brand">
+          <div>
+            <div class="t">Remote</div>
+            <div class="n">方向键 · 确认 · 返回</div>
+          </div>
+          <div class="chip">ADB</div>
+        </div>
+
+        <div class="dpad">
+          <button class="key up"    data-key="19" data-hold><span class="arrow">▲</span></button>
+          <button class="key left"  data-key="21" data-hold><span class="arrow">◀</span></button>
+          <button class="key ok"    data-key="23"><span class="kbd kbd-enter">ENTER</span></button>
+          <button class="key right" data-key="22" data-hold><span class="arrow">▶</span></button>
+          <button class="key down"  data-key="20" data-hold><span class="arrow">▼</span></button>
+        </div>
+
+        <div class="pad-row">
+          <button class="key" data-key="4"   data-hold><span class="key-group">返回<span class="kbd">BACK</span></span></button>
+          <button class="key" data-key="82"><span class="key-group">菜单<span class="kbd">M</span></span></button>
+          <button class="key" data-key="3"><span class="key-group">主页<span class="kbd">H</span></span></button>
+        </div>
+
+        <div class="pad-row">
+          <button class="key" data-key="164"><span class="key-group">静音<span class="kbd">X</span></span></button>
+          <button class="key" data-key="25"  data-hold><span class="key-group">音量 −<span class="kbd">−</span></span></button>
+          <button class="key" data-key="24"  data-hold><span class="key-group">音量 +<span class="kbd">+</span></span></button>
+        </div>
+
+        <div class="divider"></div>
+
+        <button class="key key-wide" id="btnKeyTable">常用键值表</button>
+
+        <div class="hint-row">
+          <div class="hint">按住任意键不放会持续连发</div>
+          <div class="rate-select" id="rateSelect">
+            <button class="rate-trigger" id="rateTrigger" type="button" aria-haspopup="listbox" aria-expanded="false">
+              <span class="rate-label">连发间隔</span>
+              <span class="rate-sep"></span>
+              <span class="rate-val" id="rateVal">140 ms</span>
+              <span class="rate-caret">▾</span>
+            </button>
+            <div class="rate-menu" id="rateMenu" role="listbox" hidden></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<div class="modal" id="kcModal" hidden>
+  <div class="modal-mask" data-close></div>
+  <div class="modal-box">
+    <div class="modal-head">
+      <div>
+        <div class="t">常用键值</div>
+        <div class="n">点数字直接把该 keycode 发到设备，面板不关</div>
+      </div>
+      <button class="btn-x" data-close aria-label="关闭">✕</button>
+    </div>
+    <div class="kc-grid" id="kcGrid"></div>
+  </div>
+</div>
+
+<script>
+(function(){
+  'use strict';
+
+  const $ = (id) => document.getElementById(id);
+  const el = (tag, cls, text) => {
+    const n = document.createElement(tag);
+    if(cls) n.className = cls;
+    if(text !== undefined) n.textContent = text;
+    return n;
+  };
+
+  /* 两个下拉（设备、连发间隔）共用：点外部或 Esc 收起 */
+  function setupMenu(wrap, menu, trigger){
+    function toggle(force){
+      const open = force === undefined ? menu.hidden : force;
+      menu.hidden = !open;
+      wrap.classList.toggle('open', open);
+      trigger.setAttribute('aria-expanded', String(open));
+    }
+    document.addEventListener('click', (e) => {
+      if(!wrap.contains(e.target)) toggle(false);
+    });
+    document.addEventListener('keydown', (e) => {
+      if(e.key === 'Escape' && !menu.hidden){
+        toggle(false);
+        e.stopPropagation();
+      }
+    }, true);
+    return toggle;
+  }
+
+  const state = {
+    serial: localStorage.getItem('tv.serial') || '',
+    devices: [],
+    interval: parseInt(localStorage.getItem('tv.interval') || '140', 10),
+    lastKeyAt: 0,
+  };
+
+  /* ---------------- 主题 ---------------- */
+  const savedTheme = localStorage.getItem('tv.theme') || 'dark';
+  document.documentElement.dataset.theme = savedTheme;
+  $('btnTheme').addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem('tv.theme', next);
+  });
+
+  /* ---------------- HTTP ---------------- */
+  async function api(path, body, timeoutMs){
+    const opt = body === undefined ? {} : {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body),
+    };
+    // 设备卡住时 adb 可能长时间不返回，这里兜个超时，避免请求堆积
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs || 25000);
+    try{
+      const res = await fetch(path, {signal: ctrl.signal, ...opt});
+      if(!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /* ---------------- 日志 ---------------- */
+  const logEl = $('log');
+  const MAX_LOG_ROWS = 80;
+  function pushLog(key, msg, isErr){
+    const t = new Date();
+    const stamp = [t.getHours(), t.getMinutes(), t.getSeconds()]
+      .map((v) => String(v).padStart(2, '0')).join(':')
+      + '.' + String(t.getMilliseconds()).padStart(3, '0');
+    const k = el('span', 'log-k', key);
+    k.title = key;
+    const row = el('div', 'log-row');
+    row.append(el('span', 'log-t', stamp), k, el('span', 'log-m' + (isErr ? ' err' : ''), msg));
+    logEl.appendChild(row);
+    while(logEl.children.length > MAX_LOG_ROWS) logEl.removeChild(logEl.firstChild);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+  $('btnClearLog').addEventListener('click', () => { logEl.innerHTML = ''; });
+
+  /* ---------------- keycode 单一数据源 ----------------
+     面板按键、电脑键盘映射、日志文案、常用键值弹窗都从这张表派生。
+     c = keycode 数值，n = Android 常量名，d = 中文用途；按 c 升序排列 */
+  const KEYS = [
+    {c:3,   n:'HOME',              d:'主页'},
+    {c:4,   n:'BACK',              d:'返回'},
+    {c:19,  n:'DPAD_UP',           d:'方向上'},
+    {c:20,  n:'DPAD_DOWN',         d:'方向下'},
+    {c:21,  n:'DPAD_LEFT',         d:'方向左'},
+    {c:22,  n:'DPAD_RIGHT',        d:'方向右'},
+    {c:23,  n:'DPAD_CENTER',       d:'确认'},
+    {c:24,  n:'VOLUME_UP',         d:'音量 +'},
+    {c:25,  n:'VOLUME_DOWN',       d:'音量 −'},
+    {c:26,  n:'POWER',             d:'电源'},
+    {c:66,  n:'ENTER',             d:'回车'},
+    {c:67,  n:'DEL',               d:'删除'},
+    {c:82,  n:'MENU',              d:'菜单'},
+    {c:84,  n:'SEARCH',            d:'搜索'},
+    {c:85,  n:'MEDIA_PLAY_PAUSE',  d:'播放暂停'},
+    {c:86,  n:'MEDIA_STOP',        d:'停止'},
+    {c:87,  n:'MEDIA_NEXT',        d:'下一集'},
+    {c:88,  n:'MEDIA_PREVIOUS',    d:'上一集'},
+    {c:89,  n:'MEDIA_REWIND',      d:'快退'},
+    {c:90,  n:'MEDIA_FAST_FORWARD',d:'快进'},
+    {c:126, n:'MEDIA_PLAY',        d:'播放'},
+    {c:127, n:'MEDIA_PAUSE',       d:'暂停'},
+    {c:130, n:'MEDIA_RECORD',      d:'录制'},
+    {c:164, n:'VOLUME_MUTE',       d:'静音'},
+    {c:165, n:'INFO',              d:'信息'},
+    {c:166, n:'CHANNEL_UP',        d:'频道 +'},
+    {c:167, n:'CHANNEL_DOWN',      d:'频道 −'},
+    {c:172, n:'GUIDE',             d:'节目指南'},
+    {c:175, n:'CAPTIONS',          d:'字幕'},
+    {c:176, n:'SETTINGS',          d:'设置'},
+    {c:177, n:'TV_POWER',          d:'电视电源'},
+    {c:178, n:'TV_INPUT',          d:'信号源'},
+    {c:183, n:'PROG_RED',          d:'红色键'},
+    {c:184, n:'PROG_GREEN',        d:'绿色键'},
+    {c:185, n:'PROG_YELLOW',       d:'黄色键'},
+    {c:186, n:'PROG_BLUE',         d:'蓝色键'},
+    {c:187, n:'APP_SWITCH',        d:'最近任务'},
+    {c:231, n:'VOICE_ASSIST',      d:'语音助手'},
+    {c:284, n:'ALL_APPS',          d:'所有应用'},
+    {c:312, n:'RECENT_APPS',       d:'最近应用'},
+  ].sort((a, b) => a.c - b.c);
+
+  const NAME_BY_CODE = new Map(KEYS.map((k) => [k.c, k.n]));
+  const CODE_BY_NAME = new Map(KEYS.map((k) => [k.n, k.c]));
+  const KC = (name) => CODE_BY_NAME.get(name);
+  const keyLabel = (c) => (NAME_BY_CODE.get(c) || 'KEYCODE') + ' (' + c + ')';
+
+  /* ---------------- 设备 ---------------- */
+  let deviceMenuSignature = null;
+  const deviceMenu = $('deviceMenu');
+  const deviceSelectWrap = $('deviceSelectWrap');
+
+  function deviceLink(d){
+    const s = d.serial || '';
+    // 前端直接从序列号判断，兼容尚未重启、不返回 link 字段的旧后端
+    if(/^[\w.-]+:\d+$/.test(s) || s.indexOf('adb-tls-connect') >= 0) return 'wifi';
+    return d.link === 'wifi' ? 'wifi' : 'usb';
+  }
+
+  function linkBadge(link, state){
+    const ok = state === 'device';
+    const kind = link === 'wifi' ? 'wifi' : 'usb';
+    const s = el('span', 'dev-link ' + kind + (ok ? '' : ' bad'), kind === 'wifi' ? 'WiFi' : 'USB');
+    if(!ok) s.title = '状态异常：' + (state || '未知状态');
+    return s;
+  }
+
+  function renderDeviceTrigger(){
+    const t = $('deviceTrigger');
+    const cur = state.devices.find(d => d.serial === state.serial);
+    if(!cur){
+      t.replaceChildren(el('span', 'dev-name', '未检测到设备'), el('span', 'dev-caret', '▾'));
+      return;
+    }
+    t.replaceChildren(
+      el('span', 'dev-name', cur.model || cur.serial),
+      linkBadge(deviceLink(cur), cur.state),
+      el('span', 'dev-caret', '▾')
+    );
+  }
+
+  function renderDeviceMenu(){
+    if(!state.devices.length){
+      deviceMenu.replaceChildren(el('div', 'device-empty', '未检测到设备'));
+      return;
+    }
+    const opts = state.devices.map((d) => {
+      const b = el('button', 'device-opt' + (d.serial === state.serial ? ' sel' : ''));
+      b.type = 'button';
+      b.append(el('span', 'dev-name', (d.model || d.serial) + ' · ' + d.serial),
+               linkBadge(deviceLink(d), d.state));
+      b.addEventListener('click', () => selectDevice(d.serial));
+      return b;
+    });
+    deviceMenu.replaceChildren(...opts);
+  }
+
+  function renderDevices(){
+    const signature = state.devices.map(d =>
+      [d.serial, d.state, d.model, d.link].join(':')
+    ).join('|');
+
+    if(!state.devices.length){
+      state.serial = '';
+    } else if(!state.devices.some(d => d.serial === state.serial)){
+      const first = state.devices.find(d => d.state === 'device') || state.devices[0];
+      state.serial = first.serial;
+      localStorage.setItem('tv.serial', state.serial);
+    }
+
+    renderDeviceTrigger();
+    renderStatePill();
+    const menuSig = signature + '|' + state.serial;
+    if(menuSig !== deviceMenuSignature){
+      renderDeviceMenu();
+      deviceMenuSignature = menuSig;
+    }
+
+    const online = state.devices.filter(d => d.state === 'device').length;
+    $('dot').className = 'dot ' + (online ? 'on' : 'off');
+    $('statusText').textContent = online
+      ? (online + ' 台设备在线')
+      : '未连接设备';
+  }
+
+  const toggleDeviceMenu = setupMenu(deviceSelectWrap, deviceMenu, $('deviceTrigger'));
+
+  function selectDevice(serial){
+    state.serial = serial;
+    localStorage.setItem('tv.serial', serial);
+    toggleDeviceMenu(false);
+    pushLog('device', '切换到 ' + serial);
+    renderDevices();   // 立即刷新顶栏触发器、下拉选中态与在线数
+    refreshInfo();
+  }
+
+  $('deviceTrigger').addEventListener('click', () => toggleDeviceMenu());
+
+  async function refreshDevices(quiet){
+    try{
+      const r = await api('/api/devices');
+      state.devices = r.devices || [];
+      renderDevices();
+      if(!quiet){
+        pushLog('device', '发现 ' + state.devices.length + ' 台设备');
+      }
+      return true;
+    }catch(e){
+      state.devices = [];
+      renderDevices();
+      $('dot').className = 'dot off';
+      $('statusText').textContent = '服务未响应';
+      if(!quiet) pushLog('error', String(e.message || e), true);
+      return false;
+    }
+  }
+
+  $('btnRefresh').addEventListener('click', async () => {
+    await refreshDevices(false);
+    refreshInfo();
+  });
+
+  /* ---------------- 按键发送 ---------------- */
+  /* 按键请求串行化。adb 侧并行注入多个 input 进程时到达顺序可能被调度打乱，
+     排队能保证「按下的顺序 = 设备收到的顺序」，单次约 150ms，实际点击间隔基本不会排队。 */
+  let keyQueue = Promise.resolve();
+
+  function sendKey(code, count){
+    const job = () => postKey(code, count);
+    const p = keyQueue.then(job, job);
+    keyQueue = p.catch(() => {});
+    return p;
+  }
+
+  async function postKey(code, count){
+    if(!state.serial){
+      pushLog('skip', '没有可用设备', true);
+      return;
+    }
+    const t0 = performance.now();
+    try{
+      const r = await api('/api/key', {serial: state.serial, code, count: count || 1});
+      const cost = r.ms !== undefined ? r.ms : Math.round(performance.now() - t0);
+      pushLog('key', keyLabel(code) + (count > 1 ? ' ×' + count : '') + '  ·  ' + cost + ' ms',
+              !r.ok);
+    }catch(e){
+      pushLog('error', '发送失败: ' + (e.message || e), true);
+    }
+  }
+
+  async function startHold(code){
+    if(!state.serial) return;
+    try{
+      await api('/api/hold/start', {serial: state.serial, code, interval: state.interval});
+      pushLog('hold', '开始连发 ' + keyLabel(code) + '  ·  ' + state.interval + ' ms');
+    }catch(e){
+      pushLog('error', '连发启动失败', true);
+    }
+  }
+
+  async function stopHold(){
+    try{ await api('/api/hold/stop', {}); }catch(e){ /* 忽略 */ }
+  }
+
+  /* 按键交互：单击立即发一次；标了 data-hold 的键按住 380ms 后转为服务端连发 */
+  const HOLD_DELAY = 380;
+
+  document.querySelectorAll('[data-key]').forEach((btn) => {
+    const code = parseInt(btn.dataset.key, 10);
+    const holdable = btn.hasAttribute('data-hold');
+    let pressTimer = null, holding = false, active = false;
+
+    const press = (ev) => {
+      if(active) return;
+      active = true;
+      if(ev && ev.pointerId !== undefined && btn.setPointerCapture){
+        try{ btn.setPointerCapture(ev.pointerId); }catch(e){}
+      }
+      btn.classList.add('pressed');
+      sendKey(code, 1);
+      if(holdable){
+        pressTimer = setTimeout(() => {
+          pressTimer = null;
+          holding = true;
+          startHold(code);
+        }, HOLD_DELAY);
+      }
+    };
+
+    const release = () => {
+      if(!active) return;
+      active = false;
+      if(pressTimer){ clearTimeout(pressTimer); pressTimer = null; }
+      btn.classList.remove('pressed');
+      if(holding){
+        holding = false;
+        stopHold();
+      }
+    };
+
+    btn.addEventListener('pointerdown', press);
+    btn.addEventListener('pointerup', release);
+    btn.addEventListener('pointercancel', release);
+    btn.addEventListener('lostpointercapture', release);
+    btn.addEventListener('contextmenu', (e) => e.preventDefault());
+  });
+
+  /* ---------------- 常用键值弹窗 ---------------- */
+  (function initKeyTable(){
+    const grid = $('kcGrid');
+    const half = Math.ceil(KEYS.length / 2);
+    const cols = [KEYS.slice(0, half), KEYS.slice(half)];
+    grid.innerHTML = cols.map((col) => '<div class="kc-col">' + col.map((k) =>
+      '<div class="kc-row">' +
+        '<button class="kc-btn" data-code="' + k.c + '" title="' + k.n + '">' + k.c + '</button>' +
+        '<span class="kc-name">' + k.n + '</span>' +
+        '<span class="kc-desc">' + k.d + '</span>' +
+      '</div>'
+    ).join('') + '</div>').join('');
+
+    grid.addEventListener('click', (e) => {
+      const btn = e.target.closest('.kc-btn');
+      if(!btn) return;
+      sendKey(parseInt(btn.dataset.code, 10), 1);
+      btn.classList.add('sent');
+      setTimeout(() => btn.classList.remove('sent'), 220);
+    });
+  })();
+
+  const kcModal = $('kcModal');
+  const kcBox = kcModal.querySelector('.modal-box');
+
+  function placeKeyModal(){
+    const card = document.querySelector('.side-pad .card');
+    if(!card) return;
+    const r = card.getBoundingClientRect();
+    const vw = document.documentElement.clientWidth;
+    const left = Math.max(14, Math.round(r.left - 224));
+    kcBox.style.top = Math.round(r.top) + 'px';
+    kcBox.style.left = left + 'px';
+    kcBox.style.width = Math.round(Math.min(vw - left - 14, r.right - left)) + 'px';
+    kcBox.style.height = Math.round(r.height) + 'px';
+  }
+
+  $('btnKeyTable').addEventListener('click', () => {
+    kcModal.hidden = false;
+    placeKeyModal();
+  });
+  window.addEventListener('resize', () => {
+    if(!kcModal.hidden) placeKeyModal();
+  });
+  // 遥控器卡是 sticky，页面滚动后弹窗要跟着重贴
+  window.addEventListener('scroll', () => {
+    if(!kcModal.hidden) placeKeyModal();
+  }, {passive: true});
+  kcModal.addEventListener('click', (e) => {
+    if(e.target.hasAttribute('data-close')) kcModal.hidden = true;
+  });
+  document.addEventListener('keydown', (e) => {
+    if(!kcModal.hidden && e.key === 'Escape'){
+      kcModal.hidden = true;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  /* ---------------- 连发间隔 ---------------- */
+  const RATE_OPTIONS = [60, 100, 140, 200, 300, 450, 600];
+  const rateSelect = $('rateSelect');
+  const rateMenu = $('rateMenu');
+  if(!RATE_OPTIONS.includes(state.interval)) state.interval = 140;
+
+  rateMenu.innerHTML = RATE_OPTIONS.map((ms) =>
+    '<button type="button" class="rate-opt" role="option" data-ms="' + ms + '">' + ms + ' ms</button>'
+  ).join('');
+
+  function renderRate(){
+    $('rateVal').textContent = state.interval + ' ms';
+    Array.from(rateMenu.children).forEach((opt) => {
+      opt.classList.toggle('active', parseInt(opt.dataset.ms, 10) === state.interval);
+    });
+  }
+  const toggleRateMenu = setupMenu(rateSelect, rateMenu, $('rateTrigger'));
+  renderRate();
+
+  $('rateTrigger').addEventListener('click', () => toggleRateMenu());
+  rateMenu.addEventListener('click', (e) => {
+    const opt = e.target.closest('.rate-opt');
+    if(!opt) return;
+    state.interval = parseInt(opt.dataset.ms, 10);
+    localStorage.setItem('tv.interval', String(state.interval));
+    renderRate();
+    toggleRateMenu(false);
+  });
+  /* ---------------- 键盘映射 ---------------- */
+  /* 电脑键盘 -> keycode；只有面板上存在的按键才有映射 */
+  const KEYMAP = {
+    ArrowUp:    KC('DPAD_UP'),
+    ArrowDown:  KC('DPAD_DOWN'),
+    ArrowLeft:  KC('DPAD_LEFT'),
+    ArrowRight: KC('DPAD_RIGHT'),
+    Enter:      KC('DPAD_CENTER'),
+    Backspace:  KC('BACK'),
+    Escape:     KC('BACK'),
+    h: KC('HOME'),          H: KC('HOME'),
+    m: KC('MENU'),          M: KC('MENU'),
+    x: KC('VOLUME_MUTE'),   X: KC('VOLUME_MUTE'),
+    '+': KC('VOLUME_UP'),   '=': KC('VOLUME_UP'),
+    '-': KC('VOLUME_DOWN'), '_': KC('VOLUME_DOWN'),
+  };
+
+  window.addEventListener('keydown', (e) => {
+    if(!rateMenu.hidden || !deviceMenu.hidden) return;
+    const tag = (e.target.tagName || '').toLowerCase();
+    if(tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    const code = KEYMAP[e.key];
+    if(code === undefined) return;
+    e.preventDefault();
+    const now = performance.now();
+    // 系统自动重复太快，这里自己节流到 90ms
+    if(now - state.lastKeyAt < 90) return;
+    state.lastKeyAt = now;
+    sendKey(code, 1);
+  });
+
+  window.addEventListener('blur', () => { stopHold(); });
+  document.addEventListener('visibilitychange', () => {
+    if(document.hidden) stopHold();
+  });
+
+  /* ---------------- 设备信息 ---------------- */
+  function renderStatePill(){
+    const cur = state.devices.find(d => d.serial === state.serial);
+    const el = $('mState');
+    el.textContent = cur ? (cur.state || '—') : '—';
+    el.className = 'v' + (cur ? (cur.state === 'device' ? ' state-ok' : ' state-bad') : '');
+  }
+
+  let shownInfoSerial = null;
+  async function refreshInfo(){
+    const serial = state.serial;
+    $('mSerial').textContent = serial || '—';
+    renderStatePill();
+    if(!serial){
+      shownInfoSerial = null;
+      $('mModel').textContent = '—';
+      $('mAndroid').textContent = '—';
+      $('mActivity').textContent = '—';
+      return;
+    }
+    if(shownInfoSerial !== serial){
+      // 切换设备时先用列表里的机型占位，避免旧设备信息残留
+      const local = state.devices.find(d => d.serial === serial);
+      $('mModel').textContent = (local && local.model) || '—';
+      $('mAndroid').textContent = '—';
+      $('mActivity').textContent = '—';
+      shownInfoSerial = serial;
+    }
+    try{
+      const r = await api('/api/info?serial=' + encodeURIComponent(serial));
+      if(!r.ok || state.serial !== serial) return;  // 旧请求返回时设备已切换，丢弃
+      $('mModel').textContent = r.model || '—';
+      $('mAndroid').textContent = (r.android || '—') + (r.sdk ? '  ·  API ' + r.sdk : '');
+      $('mActivity').textContent = r.activity || '—';
+    }catch(e){ /* 静默 */ }
+  }
+
+  $('btnRefreshInfo').addEventListener('click', refreshInfo);
+
+  /* ---------------- 启动 ---------------- */
+  (async function boot(){
+    await refreshDevices(true);
+    if(state.devices.length){
+      pushLog('ready', '已连接 ' + state.serial);
+      refreshInfo();
+    } else {
+      pushLog('ready', '等待设备连接…', true);
+    }
+
+    // 插拔设备时自动刷新（页面可见时才轮询）
+    setInterval(() => {
+      if(document.hidden) return;
+      refreshDevices(true);
+    }, 4000);
+
+    setInterval(() => {
+      if(document.hidden) return;
+      refreshInfo();
+    }, 15000);
+  })();
+
+})();
+</script>
+</body>
+</html>
