@@ -11,7 +11,7 @@
 调试 TV 应用时，手机或盒子上跑的是为遥控器设计的应用，焦点、确认、返回都依赖特定的 keycode。但实际开发里经常遇到：
 
 - 手边没有实体遥控器，或者遥控器和电脑隔了半个房间；
-- 用 scrcpy 的电脑键盘注入时，回车是 `KEYCODE_ENTER(66)`，而真遥控器发的是 `KEYCODE_DPAD_CENTER(23)`，很多 TV app 的焦点逻辑只认后者；
+- 用电脑键盘注入时，回车是 `KEYCODE_ENTER(66)`，而真遥控器发的是 `KEYCODE_DPAD_CENTER(23)`，很多 TV app 的焦点逻辑只认后者；
 - 列表很长，需要连续按方向键翻很多屏；
 - 想知道按键到底送到了哪个页面。
 
@@ -60,7 +60,7 @@
 ### 典型调试流程：在安卓手机上测试 TV APP
 
 1. 用 USB 或无线 ADB 把手机连到电脑，确认 `adb devices` 显示 `device`。
-2. 在手机上打开被测 TV 应用，把手机屏幕放在旁边，或用 scrcpy 投到电脑上。
+2. 在手机上打开被测 TV 应用，把手机屏幕放在旁边。
 3. 打开遥控台，从顶部下拉框选中设备；左侧「当前 Activity」会显示被测页面。
 4. 用方向键移动焦点，用 OK（23）确认，用返回（4）退出 —— 这些 keycode 和真遥控器一致。
 5. 遇到长列表就按住方向键连发；需要点冷门按键就打开「常用键值表」直接点数字。
@@ -112,19 +112,10 @@ adb-tv-remote/
 
 ## 已知限制
 
-- **注入来源是 KEYBOARD，不是 DPAD。** `adb shell input keyevent` 发出的 `KeyEvent` 中 `event.getSource()` 是 `SOURCE_KEYBOARD`。如果 app 里有 `if (event.source and InputDevice.SOURCE_DPAD)` 之类的判断会收不到。建议只判断 keyCode，并同时兼容 `DPAD_CENTER` 和 `ENTER`（真遥控器是 23，很多外接键盘和 scrcpy 是 66）。
+- **注入来源是 KEYBOARD，不是 DPAD。** `adb shell input keyevent` 发出的 `KeyEvent` 中 `event.getSource()` 是 `SOURCE_KEYBOARD`。如果 app 里有 `if (event.source and InputDevice.SOURCE_DPAD)` 之类的判断会收不到。建议只判断 keyCode，并同时兼容 `DPAD_CENTER` 和 `ENTER`（真遥控器是 23，普通键盘回车是 66）。
 - **单次注入约 150–200ms。** 主要开销是每次都要在手机上拉起一个 `input` 进程。连发时会在一次 adb 调用里批量发送，边际成本很低，所以长按连发是顺的。
 - **长按是连发模拟，不是真正按住不放。** `input keyevent` 只发一次完整的按下 + 抬起，无法保持 `ACTION_DOWN`。依赖 `onKeyDown` 的 `repeatCount` 判断长按的播放器触发不到，建议改用 `onKeyLongPress` 或监听多次 `onKeyDown`。
-- **面板不显示画面。** 它只负责发按键；画面请用手机实体屏幕或 scrcpy 查看，两者可以同时开，互不冲突。
-
-## 和 scrcpy 配合
-
-两者分工正好互补：
-
-- **scrcpy**：看流畅画面，用电脑键盘走焦点；但它的回车是 `KEYCODE_ENTER(66)`、Esc 是 `KEYCODE_ESCAPE(111)`，对不上遥控器。
-- **安卓 ADB 电视遥控器**：发精确的遥控器 keycode（`23` 确认、`4` 返回），并提供长按连发。
-
-常见做法是 scrcpy 窗口看画面，旁边开着这个面板补 OK 和返回。
+- **面板不显示画面。** 它只负责发按键，画面请用手机实体屏幕查看。
 
 ## 协议
 
