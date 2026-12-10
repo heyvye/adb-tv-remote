@@ -1,5 +1,5 @@
 @echo off
-title 安卓 ADB 电视遥控器
+title ADB TV Remote
 cd /d "%~dp0"
 
 set "PY="
