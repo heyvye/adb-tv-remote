@@ -106,7 +106,7 @@ adb-tv-remote/
 ├── docs/
 │   ├── keycode.md      # 完整 338 个 Android keycode 对照表
 │   └── images/         # README 中的界面截图
-├── LICENSE             # MIT 协议
+├── LICENSE             # GPL-3.0 协议
 └── README.md
 ```
 
@@ -128,4 +128,4 @@ adb-tv-remote/
 
 ## 协议
 
-MIT，详见 [LICENSE](LICENSE)。
+GPL-3.0，详见 [LICENSE](LICENSE)。
