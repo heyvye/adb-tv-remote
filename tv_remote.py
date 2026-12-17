@@ -156,6 +156,22 @@ def send_keys(serial, code, count=1):
     return {"ok": rc == 0, "ms": cost, "message": msg}
 
 
+PNG_SIG = b"\x89PNG\r\n\x1a\n"
+
+
+def take_screenshot(serial):
+    """用 adb exec-out 直接取回 PNG 字节，避开 Windows 管道换行符破坏二进制。"""
+    t0 = time.monotonic()
+    rc, out, err = run_adb(["exec-out", "screencap", "-p"], serial=serial, timeout=15)
+    cost = int((time.monotonic() - t0) * 1000)
+    if rc == 0 and out.startswith(PNG_SIG):
+        return {"ok": True, "png": out, "ms": cost}
+    msg = (err.decode("utf-8", "replace") or out.decode("utf-8", "replace")).strip()
+    if not msg:
+        msg = "截屏失败" if rc != 0 else "截屏返回的不是 PNG 数据"
+    return {"ok": False, "ms": cost, "error": msg}
+
+
 INFO_CMD = (
     "getprop ro.product.model; "
     "getprop ro.build.version.release; "
@@ -265,13 +281,15 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):
         pass
 
-    def _send(self, status, body, ctype="application/json; charset=utf-8"):
+    def _send(self, status, body, ctype="application/json; charset=utf-8", headers=None):
         if isinstance(body, str):
             body = body.encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store, max-age=0")
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
         self.end_headers()
         try:
             self.wfile.write(body)
@@ -318,6 +336,21 @@ class Handler(BaseHTTPRequestHandler):
                 self._json(device_info(serial))
             except Exception as exc:  # noqa: BLE001
                 self._json({"ok": False, "error": str(exc)})
+            return
+
+        if path == "/api/shot":
+            serial = (query.get("serial") or [""])[0] or self._auto_serial()
+            if not serial:
+                self._json({"ok": False, "error": "无可用设备"})
+                return
+            try:
+                result = take_screenshot(serial)
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "error": str(exc)}
+            if not result.get("ok"):
+                self._json({"ok": False, "error": result.get("error") or "截屏失败"})
+                return
+            self._send(200, result["png"], "image/png", {"X-Capture-Ms": str(result["ms"])})
             return
 
         if path == "/api/hold/state":
