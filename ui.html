@@ -133,12 +133,12 @@ html[data-theme="light"] .dev-link.wifi{color:#1f6feb;background:rgba(31,111,235
 html[data-theme="light"] .dev-link.bad.usb,html[data-theme="light"] .dev-link.bad.wifi{color:#d93a3a;background:rgba(217,58,58,.1);border-color:rgba(217,58,58,.3);}
 
 .icon-btn{
-  width:34px;height:34px;border-radius:10px;cursor:pointer;
+  width:34px;height:34px;padding:0;border-radius:10px;cursor:pointer;
   background:var(--panel-2);border:1px solid var(--line);color:var(--text-2);
   display:grid;place-items:center;transition:.15s;
 }
 .icon-btn:hover{border-color:#2c3f55;color:var(--text);}
-.icon-btn svg{width:16px;height:16px;fill:currentColor;}
+.icon-btn svg{display:block;width:16px;height:16px;fill:currentColor;}
 .icon-btn.sm{width:28px;height:28px;border-radius:8px;}
 .icon-btn.fmt-btn{
   width:auto;min-width:40px;padding:0 7px;
@@ -496,7 +496,7 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
 <div class="topbar-inner">
   <div class="logo">
     <div class="logo-mark">
-      <svg viewBox="0 0 24 24"><path d="M21 3H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h6l-2 3v1h10v-1l-2-3h6a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm0 14H3V5h18v12Z"/></svg>
+      <svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10.2 1.8h3.6a4.2 4.2 0 0 1 4.2 4.2v12a4.2 4.2 0 0 1-4.2 4.2h-3.6a4.2 4.2 0 0 1-4.2-4.2V6a4.2 4.2 0 0 1 4.2-4.2ZM12 4.2a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4ZM12 5.95a1.45 1.45 0 1 1 0 2.9 1.45 1.45 0 0 1 0-2.9ZM9.9 13.9a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8ZM14.1 13.9a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8Z"/></svg>
     </div>
     <div>
       <div class="logo-text">ADB 遥控器</div>
