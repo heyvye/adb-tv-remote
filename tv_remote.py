@@ -16,6 +16,7 @@
 """
 
 import argparse
+import ipaddress
 import json
 import os
 import re
@@ -172,24 +173,39 @@ def take_screenshot(serial):
     return {"ok": False, "ms": cost, "error": msg}
 
 
+INFO_MARKERS = {
+    "__MODEL__": "model",
+    "__ANDROID__": "android",
+    "__SDK__": "sdk",
+    "__FOCUS__": "focus",
+}
+
 INFO_CMD = (
-    "getprop ro.product.model; "
-    "getprop ro.build.version.release; "
-    "getprop ro.build.version.sdk; "
-    "dumpsys window | grep mCurrentFocus"
+    "echo __MODEL__; getprop ro.product.model; "
+    "echo __ANDROID__; getprop ro.build.version.release; "
+    "echo __SDK__; getprop ro.build.version.sdk; "
+    "echo __FOCUS__; dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'; true"
 )
 
 
-def device_info(serial):
-    # 必须把整条命令作为单个参数交给 adb shell，否则 adb 拼参数时会把 sh -c 的引号丢掉
-    rc, out, _ = run_adb(["shell", INFO_CMD], serial=serial, timeout=20)
-    lines = out.decode("utf-8", "replace").splitlines()
-    lines = [l.strip() for l in lines if l.strip()]
-    model = lines[0] if len(lines) > 0 else ""
-    android = lines[1] if len(lines) > 1 else ""
-    sdk = lines[2] if len(lines) > 2 else ""
+def parse_device_info(text, ok=True):
+    """按标记分段解析设备信息，避免某个属性为空时后续字段整体错位。"""
+    sections = {"model": [], "android": [], "sdk": [], "focus": []}
+    current = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line in INFO_MARKERS:
+            current = INFO_MARKERS[line]
+            continue
+        if current:
+            sections[current].append(line)
+    model = sections["model"][0] if sections["model"] else ""
+    android = sections["android"][0] if sections["android"] else ""
+    sdk = sections["sdk"][0] if sections["sdk"] else ""
     focus = ""
-    for line in lines[3:]:
+    for line in sections["focus"]:
         if "mCurrentFocus" in line or "mFocusedApp" in line:
             focus = line
             break
@@ -197,13 +213,19 @@ def device_info(serial):
     m = re.search(r"([A-Za-z0-9_.]+/[A-Za-z0-9_.$]+)", focus)
     activity = m.group(1) if m else focus
     return {
-        "ok": rc == 0,
+        "ok": ok,
         "model": model,
         "android": android,
         "sdk": sdk,
         "activity": activity,
         "raw": focus,
     }
+
+
+def device_info(serial):
+    # 必须把整条命令作为单个参数交给 adb shell，否则 adb 拼参数时会把 sh -c 的引号丢掉
+    rc, out, _ = run_adb(["shell", INFO_CMD], serial=serial, timeout=20)
+    return parse_device_info(out.decode("utf-8", "replace"), ok=rc == 0)
 
 
 # --------------------------------------------------------------------------
@@ -217,31 +239,39 @@ class KeyHolder:
         self._lock = threading.Lock()
         self._event = None
         self._thread = None
+        self._gen = 0
         self.state = {"active": False}
 
     def start(self, serial, code, interval_ms):
-        self.stop()
+        code = int(code)
         interval = max(45, min(int(interval_ms), 1500))
-        event = threading.Event()
-        thread = threading.Thread(
-            target=self._loop, args=(serial, int(code), interval, event), daemon=True
-        )
         with self._lock:
+            old_event = self._event
+            self._gen += 1
+            gen = self._gen
+            event = threading.Event()
+            thread = threading.Thread(
+                target=self._loop, args=(gen, serial, code, interval, event), daemon=True
+            )
             self._event = event
             self._thread = thread
             self.state = {
                 "active": True,
-                "code": int(code),
+                "code": code,
                 "interval_ms": interval,
                 "serial": serial,
                 "count": 0,
             }
+            if old_event:
+                old_event.set()
+            snapshot = dict(self.state)
         thread.start()
-        return self.state
+        return snapshot
 
     def stop(self):
         with self._lock:
             event = self._event
+            self._gen += 1
             self.state = {"active": False, "count": self.state.get("count", 0)}
             self._event = None
             self._thread = None
@@ -249,7 +279,7 @@ class KeyHolder:
             event.set()
         return True
 
-    def _loop(self, serial, code, interval_ms, event):
+    def _loop(self, gen, serial, code, interval_ms, event):
         interval = interval_ms / 1000.0
         t0 = time.monotonic()
         emitted = 0
@@ -259,10 +289,16 @@ class KeyHolder:
             if gap > 0:
                 # 单次 adb 进程里连发多个键的边际成本很低，欠下的量一次补齐（最多 3 个）
                 gap = min(gap, 3)
-                send_keys(serial, code, gap)
+                try:
+                    send_keys(serial, code, gap)
+                except Exception:  # noqa: BLE001
+                    with self._lock:
+                        if self._gen == gen and self.state.get("active"):
+                            self.state["active"] = False
+                    break
                 emitted += gap
                 with self._lock:
-                    if self.state.get("active"):
+                    if self._gen == gen and self.state.get("active"):
                         self.state["count"] = emitted
             event.wait(0.006)
 
@@ -274,12 +310,72 @@ HOLDER = KeyHolder()
 # HTTP 服务
 # --------------------------------------------------------------------------
 
+MAX_KEYCODE = 337
+
+
+def host_header_allowed(value):
+    """Host 只允许 localhost / 回环 / IP 字面量，阻止 DNS rebinding。"""
+    value = (value or "").strip()
+    if not value:
+        return False
+    if value.startswith("["):
+        end = value.find("]")
+        if end < 0:
+            return False
+        host = value[1:end]
+        rest = value[end + 1:]
+        if rest and not (rest.startswith(":") and rest[1:].isdigit()):
+            return False
+    elif ":" in value:
+        host, _, port = value.rpartition(":")
+        if not port.isdigit():
+            return False
+    else:
+        host = value
+    host = host.lower()
+    if host in ("localhost", "127.0.0.1", "::1"):
+        return True
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "AndroidAdbTvRemote/1.0"
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
         pass
+
+    def _origin_allowed(self):
+        host = (self.headers.get("Host") or "").strip()
+        if not host_header_allowed(host):
+            return False
+        origin = self.headers.get("Origin")
+        if origin:
+            parsed = urllib.parse.urlparse(origin)
+            if parsed.scheme not in ("http", "https"):
+                return False
+            if parsed.netloc.lower() != host.lower():
+                return False
+        return True
+
+    def _reject(self, status, error):
+        self.close_connection = True
+        self._json({"ok": False, "error": error}, status)
+
+    def _parse_keycode(self, payload):
+        try:
+            code = int(payload.get("code"))
+        except (TypeError, ValueError):
+            self._json({"ok": False, "error": "非法 keycode"}, 400)
+            return None
+        if not (0 <= code <= MAX_KEYCODE):
+            self._json({"ok": False, "error": f"keycode 需在 0~{MAX_KEYCODE}"}, 400)
+            return None
+        return code
 
     def _send(self, status, body, ctype="application/json; charset=utf-8", headers=None):
         if isinstance(body, str):
@@ -300,6 +396,9 @@ class Handler(BaseHTTPRequestHandler):
         self._send(status, json.dumps(payload, ensure_ascii=False))
 
     def do_GET(self):
+        if not self._origin_allowed():
+            self._reject(403, "forbidden")
+            return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
@@ -360,13 +459,24 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, "not found", "text/plain; charset=utf-8")
 
     def do_POST(self):
+        if not self._origin_allowed():
+            self._reject(403, "forbidden")
+            return
+        # 只接受 JSON 请求体：跨站页面用 text/plain 也能发简单请求，必须挡掉
+        ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            self._reject(415, "Content-Type 需为 application/json")
+            return
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b"{}"
         try:
             payload = json.loads(raw.decode("utf-8") or "{}")
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            self._json({"ok": False, "error": "bad json"}, 400)
+            return
+        if not isinstance(payload, dict):
             self._json({"ok": False, "error": "bad json"}, 400)
             return
 
@@ -376,13 +486,8 @@ class Handler(BaseHTTPRequestHandler):
             if not serial:
                 self._json({"ok": False, "error": "无可用设备"})
                 return
-            try:
-                code = int(payload.get("code"))
-            except (TypeError, ValueError):
-                self._json({"ok": False, "error": "非法 keycode"}, 400)
-                return
-            if not (0 <= code <= 337):
-                self._json({"ok": False, "error": "keycode 需在 0~337"}, 400)
+            code = self._parse_keycode(payload)
+            if code is None:
                 return
             count = payload.get("count", 1)
             try:
@@ -396,12 +501,13 @@ class Handler(BaseHTTPRequestHandler):
             if not serial:
                 self._json({"ok": False, "error": "无可用设备"})
                 return
-            try:
-                code = int(payload.get("code"))
-            except (TypeError, ValueError):
-                self._json({"ok": False, "error": "非法 keycode"}, 400)
+            code = self._parse_keycode(payload)
+            if code is None:
                 return
-            interval = payload.get("interval", 140)
+            try:
+                interval = int(payload.get("interval", 140))
+            except (TypeError, ValueError):
+                interval = 140
             state = HOLDER.start(serial, code, interval)
             self._json({"ok": True, **state})
             return
@@ -426,16 +532,17 @@ class Handler(BaseHTTPRequestHandler):
 
 
 class TVHTTPServer(ThreadingHTTPServer):
-    # Windows 上 SO_REUSEADDR 允许强行绑定到已被监听的端口，会导致两个实例抢同一端口
-    allow_reuse_address = False
+    # Windows 上 SO_REUSEADDR 允许强行绑定到已被监听的端口，会导致两个实例抢同一端口；
+    # POSIX 上保留默认值，避免重启时 TIME_WAIT 导致端口漂移
+    allow_reuse_address = os.name != "nt"
 
 
-def pick_port(preferred):
+def pick_port(preferred, host="127.0.0.1"):
     """探测可用端口。这里不能设 SO_REUSEADDR，否则会把已占用的端口误判为空闲。"""
     for port in range(preferred, preferred + 40):
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
             try:
-                sock.bind(("127.0.0.1", port))
+                sock.bind((host, port))
                 return port
             except OSError:
                 continue
@@ -459,7 +566,7 @@ def main():
         input("按回车退出...")
         return 2
 
-    port = pick_port(args.port)
+    port = pick_port(args.port, args.host)
     url = f"http://127.0.0.1:{port}/"
 
     try:

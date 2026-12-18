@@ -104,16 +104,24 @@ python tv_remote.py --host 0.0.0.0     # 让同网段的其他设备也能访问
 ## 项目结构
 
 ```text
-adb-tv-remote/
+tv-remote-panel/
 ├── tv_remote.py        # 后端：标准库 HTTP 服务 + adb 调用
 ├── ui.html             # 前端：单文件界面，改完刷新浏览器即生效
 ├── start.bat           # Windows 启动脚本
 ├── start.sh            # macOS / Linux 启动脚本
+├── tests/
+│   └── test_tv_remote.py  # 本地自测（不依赖真实 adb）
 ├── docs/
 │   ├── keycode.md      # 完整 338 个 Android keycode 对照表
 │   └── images/         # README 中的界面截图
 ├── LICENSE             # GPL-3.0 协议
 └── README.md
+```
+
+运行自测（无需连接设备）：
+
+```bash
+python -m unittest discover -s tests -v
 ```
 
 ## 已知限制
@@ -126,6 +134,7 @@ adb-tv-remote/
 - **保存走浏览器下载。** 文件落在浏览器默认下载目录（是否每次询问由浏览器下载设置决定），文件名为 `机型_yyyyMMdd-HHmmss.jpg` 或 `.png`。
 - **JPG 由浏览器转码。** ADB 截出来的原图固定是 PNG；选 JPG 保存时由前端 Canvas 以 0.92 质量转码并铺白底，体积明显变小，但文字边缘有轻微压缩损耗；复制到剪贴板始终使用无损 PNG。
 - **不显示实时画面。** 它只负责发按键和按需截取单帧，实时画面请用手机或电视的实体屏幕查看。
+- **接口访问限制。** 后端只接受 `Content-Type: application/json` 的 POST 请求，并校验 `Host` 只允许 `localhost` / IP 字面量、`Origin` 必须与 `Host` 同源，用来挡住其他网页跨站调用本机接口和 DNS rebinding。用机器名（非 IP）访问、或通过反向代理访问会被 403 拒绝。
 
 ## 协议
 

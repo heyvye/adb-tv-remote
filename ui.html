@@ -898,6 +898,7 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
   const toggleDeviceMenu = setupMenu(deviceSelectWrap, deviceMenu, $('deviceTrigger'));
 
   function selectDevice(serial){
+    stopHold();
     state.serial = serial;
     localStorage.setItem('tv.serial', serial);
     toggleDeviceMenu(false);
@@ -982,6 +983,7 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
     const code = parseInt(btn.dataset.key, 10);
     const holdable = btn.hasAttribute('data-hold');
     let pressTimer = null, holding = false, active = false;
+    let holdStarting = null, holdStopPending = false;
 
     const press = (ev) => {
       if(active) return;
@@ -995,7 +997,14 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
         pressTimer = setTimeout(() => {
           pressTimer = null;
           holding = true;
-          startHold(code);
+          holdStarting = startHold(code).then(() => {
+            holdStarting = null;
+            // 启动请求还在路上时用户已经松手：等启动完成再停，避免 stop 先到、连发停不下来
+            if(holdStopPending){
+              holdStopPending = false;
+              stopHold();
+            }
+          });
         }, HOLD_DELAY);
       }
     };
@@ -1007,7 +1016,11 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
       btn.classList.remove('pressed');
       if(holding){
         holding = false;
-        stopHold();
+        if(holdStarting){
+          holdStopPending = true;
+        } else {
+          stopHold();
+        }
       }
     };
 
@@ -1325,6 +1338,10 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
     shotSeq++;
     if(shotAbort){ shotAbort.abort(); shotAbort = null; }
     shotBusy = false;
+    shotBlob = null;
+    shotJpgBlob = null;
+    shotName = '';
+    shotClearImage();
     setShotButtons();
     showShotView(false);
   });
@@ -1381,6 +1398,7 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
     '-': KC('VOLUME_DOWN'), '_': KC('VOLUME_DOWN'),
   };
 
+  let keyboardPending = 0;
   window.addEventListener('keydown', (e) => {
     if(!rateMenu.hidden || !deviceMenu.hidden) return;
     const tag = (e.target.tagName || '').toLowerCase();
@@ -1391,8 +1409,11 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
     const now = performance.now();
     // 系统自动重复太快，这里自己节流到 90ms
     if(now - state.lastKeyAt < 90) return;
+    // 自动重复期间若上一次请求还没返回就直接丢弃，避免队列越积越长
+    if(e.repeat && keyboardPending > 0) return;
     state.lastKeyAt = now;
-    sendKey(code, 1);
+    keyboardPending++;
+    sendKey(code, 1).finally(() => { keyboardPending--; });
   });
 
   window.addEventListener('blur', () => { stopHold(); });
