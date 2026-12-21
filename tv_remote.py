@@ -35,6 +35,7 @@ HERE = Path(__file__).resolve().parent
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 ADB = None
+APP_VERSION = "1.0.0"
 
 
 # --------------------------------------------------------------------------
@@ -341,7 +342,7 @@ def host_header_allowed(value):
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "AndroidAdbTvRemote/1.0"
+    server_version = "AndroidAdbTvRemote/" + APP_VERSION
     protocol_version = "HTTP/1.1"
 
     def log_message(self, fmt, *args):
@@ -414,6 +415,7 @@ class Handler(BaseHTTPRequestHandler):
                 "ok": bool(ADB),
                 "adb": ADB or "",
                 "python": sys.version.split()[0],
+                "version": APP_VERSION,
             })
             return
 

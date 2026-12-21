@@ -109,7 +109,9 @@ class FakeHandlerTest(unittest.TestCase):
     def test_get_ping_ok(self):
         status, body = self.request("GET", "/api/ping")
         self.assertEqual(status, 200)
-        self.assertTrue(json.loads(body)["ok"])
+        data = json.loads(body)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["version"], tv_remote.APP_VERSION)
 
     def test_get_rejects_foreign_host(self):
         status, _ = self.request("GET", "/api/ping", headers={"Host": "evil.example"})

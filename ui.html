@@ -488,6 +488,62 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
   overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
 }
 .kc-desc{font-size:11px;color:var(--dim);white-space:nowrap;}
+
+/* ---------------- 关于弹窗 ---------------- */
+.modal.center .modal-mask{background:rgba(0,0,0,.5);backdrop-filter:blur(3px);}
+.modal.center .modal-box{
+  left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(440px,calc(100vw - 28px));max-height:calc(100vh - 28px);
+}
+.about-box{box-shadow:0 22px 60px rgba(0,0,0,.58);}
+.about-body{
+  display:flex;flex-direction:column;gap:16px;
+  padding:18px;overflow-y:auto;
+}
+.about-brand{display:flex;align-items:center;gap:12px;}
+.about-brand .logo-mark{
+  width:38px;height:38px;border-radius:11px;flex:none;
+}
+.about-brand .logo-mark svg{width:21px;height:21px;}
+.about-brand .t{font-size:15px;font-weight:650;color:var(--text);letter-spacing:.02em;}
+.about-brand .n{font-size:10.5px;color:var(--dim);letter-spacing:.14em;text-transform:uppercase;margin-top:3px;}
+.about-desc{margin:0;font-size:12.5px;line-height:1.75;color:var(--text-2);}
+.about-list{
+  display:flex;flex-direction:column;overflow:hidden;
+  border:1px solid var(--line-soft);border-radius:12px;background:var(--panel-2);
+}
+.about-row{
+  display:flex;align-items:center;gap:12px;padding:10px 13px;
+  border-bottom:1px solid var(--line-soft);font-size:12px;
+}
+.about-row:last-child{border-bottom:0;}
+.about-row .k{flex:none;width:72px;font-size:11px;letter-spacing:.04em;color:var(--dim);}
+.about-row .v{flex:1;min-width:0;color:var(--text-2);word-break:break-all;}
+.about-row .v.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;}
+.about-link{
+  color:var(--accent);text-decoration:none;
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;
+  word-break:break-all;
+}
+.about-link:hover{text-decoration:underline;}
+.about-foot{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:12px 18px;border-top:1px solid var(--line-soft);flex:none;
+}
+.about-copy{font-size:11px;color:var(--dim);}
+.about-repo-btn{
+  display:inline-flex;align-items:center;gap:7px;
+  height:32px;padding:0 13px;border-radius:9px;
+  border:1px solid rgba(53,167,255,.42);background:rgba(53,167,255,.12);
+  color:var(--accent);font-family:inherit;font-size:12px;font-weight:600;
+  text-decoration:none;white-space:nowrap;transition:.15s;
+}
+.about-repo-btn:hover{background:rgba(53,167,255,.2);border-color:var(--accent);}
+.about-repo-btn svg{width:14px;height:14px;fill:currentColor;flex:none;}
+html[data-theme="light"] .about-repo-btn{
+  border-color:rgba(31,111,235,.4);background:rgba(31,111,235,.08);color:#1f6feb;
+}
+html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
 </style>
 </head>
 <body>
@@ -522,6 +578,10 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
 
   <button class="icon-btn" id="btnTheme" title="切换主题">
     <svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z"/></svg>
+  </button>
+
+  <button class="icon-btn" id="btnAbout" type="button" title="关于" aria-label="关于">
+    <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20Zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16Zm0 2.5a1.35 1.35 0 1 1 0 2.7 1.35 1.35 0 0 1 0-2.7ZM10.9 10h2.2v7h-2.2v-7Z"/></svg>
   </button>
 </div>
 </div>
@@ -666,6 +726,56 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
       <button class="btn-x" data-close aria-label="关闭">✕</button>
     </div>
     <div class="kc-grid" id="kcGrid"></div>
+  </div>
+</div>
+
+<div class="modal center" id="aboutModal" hidden>
+  <div class="modal-mask" data-close></div>
+  <div class="modal-box about-box" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+    <div class="modal-head">
+      <div>
+        <div class="t" id="aboutTitle">关于</div>
+        <div class="n">项目信息与开源地址</div>
+      </div>
+      <button class="btn-x" type="button" data-close aria-label="关闭">✕</button>
+    </div>
+    <div class="about-body">
+      <div class="about-brand">
+        <div class="logo-mark">
+          <svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M10.2 1.8h3.6a4.2 4.2 0 0 1 4.2 4.2v12a4.2 4.2 0 0 1-4.2 4.2h-3.6a4.2 4.2 0 0 1-4.2-4.2V6a4.2 4.2 0 0 1 4.2-4.2ZM12 4.2a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4ZM12 5.95a1.45 1.45 0 1 1 0 2.9 1.45 1.45 0 0 1 0-2.9ZM9.9 13.9a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8ZM14.1 13.9a1.4 1.4 0 1 0 0 2.8 1.4 1.4 0 0 0 0-2.8Z"/></svg>
+        </div>
+        <div>
+          <div class="t">安卓 ADB 电视遥控器</div>
+          <div class="n">ADB Remote</div>
+        </div>
+      </div>
+      <p class="about-desc">用电脑通过 ADB 遥控安卓手机和安卓 TV，并随时截屏保存。</p>
+      <div class="about-list">
+        <div class="about-row">
+          <span class="k">开源地址</span>
+          <span class="v"><a class="about-link" href="https://github.com/heyvye/adb-tv-remote" target="_blank" rel="noopener noreferrer">github.com/heyvye/adb-tv-remote</a></span>
+        </div>
+        <div class="about-row">
+          <span class="k">开源协议</span>
+          <span class="v">GPL-3.0</span>
+        </div>
+        <div class="about-row">
+          <span class="k">技术栈</span>
+          <span class="v">Python 3.8+ 标准库 · 原生 HTML / CSS / JS · 零第三方依赖</span>
+        </div>
+        <div class="about-row">
+          <span class="k">版本</span>
+          <span class="v mono" id="aboutVersion">—</span>
+        </div>
+      </div>
+    </div>
+    <div class="about-foot">
+      <span class="about-copy">© 2026 heyvye</span>
+      <a class="about-repo-btn" href="https://github.com/heyvye/adb-tv-remote" target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 24 24"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.5-1.4-1.3-1.8-1.3-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg>
+        在 GitHub 查看
+      </a>
+    </div>
   </div>
 </div>
 
@@ -1090,6 +1200,38 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
     }
   }, true);
 
+  /* ---------------- 关于弹窗 ---------------- */
+  const aboutModal = $('aboutModal');
+  const aboutVersion = $('aboutVersion');
+  let aboutVersionLoaded = false;
+
+  async function loadAboutVersion(){
+    if(aboutVersionLoaded) return;
+    try{
+      const r = await api('/api/ping', undefined, 5000);
+      if(r && r.version){
+        aboutVersion.textContent = 'v' + r.version;
+        aboutVersionLoaded = true;
+      }
+    }catch(e){ /* 保留占位 */ }
+  }
+
+  $('btnAbout').addEventListener('click', () => {
+    $('btnAbout').blur();
+    aboutModal.hidden = false;
+    loadAboutVersion();
+  });
+  aboutModal.addEventListener('click', (e) => {
+    if(e.target.hasAttribute('data-close')) aboutModal.hidden = true;
+  });
+  document.addEventListener('keydown', (e) => {
+    if(!aboutModal.hidden && e.key === 'Escape'){
+      aboutModal.hidden = true;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
   /* ---------------- 连发间隔 ---------------- */
   const RATE_OPTIONS = [60, 100, 140, 200, 300, 450, 600];
   const rateSelect = $('rateSelect');
@@ -1408,7 +1550,7 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
 
   let keyboardPending = 0;
   window.addEventListener('keydown', (e) => {
-    if(!rateMenu.hidden || !deviceMenu.hidden) return;
+    if(!rateMenu.hidden || !deviceMenu.hidden || !aboutModal.hidden) return;
     const tag = (e.target.tagName || '').toLowerCase();
     if(tag === 'input' || tag === 'textarea' || tag === 'select') return;
     const code = KEYMAP[e.key];
