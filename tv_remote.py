@@ -104,16 +104,14 @@ def run_adb(args, serial=None, timeout=20):
     return proc.returncode, proc.stdout, proc.stderr
 
 
-IP_SERIAL = re.compile(r"^[\w.-]+:\d+$")
+IP_SERIAL = re.compile(r"^(?:\[[0-9a-fA-F:]+\]|[\w.-]+):\d+$")
 
 
 def device_link(serial, fields):
-    """判断连接方式：IP:端口 / TLS 序列号一律是网络调试，其余看 adb 的 usb: 字段。"""
+    """只有 IP:端口 / TLS 序列号才算网络调试；Windows adb 通常不输出 usb: 字段，其余默认 USB。"""
     if IP_SERIAL.match(serial) or "adb-tls-connect" in serial:
         return "wifi"
-    if any(f.startswith("usb:") for f in fields) or serial.startswith("emulator-"):
-        return "usb"
-    return "wifi"
+    return "usb"
 
 
 def list_devices():

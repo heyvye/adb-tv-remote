@@ -43,6 +43,25 @@ class ParseDeviceInfoTest(unittest.TestCase):
         self.assertFalse(info["ok"])
 
 
+class DeviceLinkTest(unittest.TestCase):
+    def test_usb_without_usb_field(self):
+        fields = ["product:PD2547M", "model:V2547DA", "device:PD2547", "transport_id:1"]
+        self.assertEqual(tv_remote.device_link("10AG3K0184001YM", fields), "usb")
+
+    def test_wifi_ip_port(self):
+        self.assertEqual(tv_remote.device_link("192.168.3.20:5555", []), "wifi")
+        self.assertEqual(tv_remote.device_link("[fe80::1]:5555", []), "wifi")
+
+    def test_wifi_tls_serial(self):
+        self.assertEqual(
+            tv_remote.device_link("adb-R58M-abc._adb-tls-connect._tcp", []),
+            "wifi",
+        )
+
+    def test_emulator_is_usb(self):
+        self.assertEqual(tv_remote.device_link("emulator-5554", []), "usb")
+
+
 class HostHeaderTest(unittest.TestCase):
     def test_allowed(self):
         for value in ("localhost", "localhost:8765", "127.0.0.1:8765",

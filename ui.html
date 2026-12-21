@@ -824,9 +824,9 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
 
   function deviceLink(d){
     const s = d.serial || '';
-    // 前端直接从序列号判断，兼容尚未重启、不返回 link 字段的旧后端
-    if(/^[\w.-]+:\d+$/.test(s) || s.indexOf('adb-tls-connect') >= 0) return 'wifi';
-    return d.link === 'wifi' ? 'wifi' : 'usb';
+    // 前端直接从序列号判断，兼容旧后端；其余默认 USB（Windows adb 不输出 usb: 字段）
+    if(/^(?:\[[0-9a-fA-F:]+\]|[\w.-]+):\d+$/.test(s) || s.indexOf('adb-tls-connect') >= 0) return 'wifi';
+    return 'usb';
   }
 
   function linkBadge(link, state){
@@ -1172,7 +1172,7 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
     shotHead.hidden = !show;
     shotPanel.hidden = !show;
     btnShot.classList.toggle('active', show);
-    btnShot.title = show ? '重新截屏' : '截屏';
+    btnShot.title = show ? '关闭截屏' : '截屏';
     btnShot.setAttribute('aria-label', btnShot.title);
   }
 
@@ -1324,17 +1324,7 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
     }
   }
 
-  btnShot.addEventListener('click', () => {
-    btnShot.blur();
-    showShotView(true);
-    captureShot();
-  });
-  btnShotAgain.addEventListener('click', () => {
-    btnShotAgain.blur();
-    captureShot();
-  });
-  btnShotClose.addEventListener('click', () => {
-    btnShotClose.blur();
+  function closeShotView(){
     shotSeq++;
     if(shotAbort){ shotAbort.abort(); shotAbort = null; }
     shotBusy = false;
@@ -1344,6 +1334,24 @@ html[data-theme="light"] .kc-btn.sent{background:#d6e8ff;border-color:#1f6feb;co
     shotClearImage();
     setShotButtons();
     showShotView(false);
+  }
+
+  btnShot.addEventListener('click', () => {
+    btnShot.blur();
+    if(shotVisible){
+      closeShotView();
+      return;
+    }
+    showShotView(true);
+    captureShot();
+  });
+  btnShotAgain.addEventListener('click', () => {
+    btnShotAgain.blur();
+    captureShot();
+  });
+  btnShotClose.addEventListener('click', () => {
+    btnShotClose.blur();
+    closeShotView();
   });
   btnShotCopy.addEventListener('click', async () => {
     btnShotCopy.blur();
