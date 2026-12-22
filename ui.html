@@ -121,6 +121,20 @@ body{
 .device-opt.sel{background:rgba(53,167,255,.12);}
 .device-opt .dev-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .device-empty{padding:10px;color:var(--dim);font-size:11.5px;}
+.device-sep{
+  margin:5px 4px 3px;padding:8px 6px 3px;
+  border-top:1px solid var(--line-soft);
+  font-size:10px;font-weight:600;letter-spacing:.09em;color:var(--dim);
+}
+.device-opt:disabled{opacity:.6;cursor:default;pointer-events:none;}
+.dev-connect{
+  flex:none;padding:2px 7px;border-radius:6px;
+  border:1px solid rgba(53,167,255,.35);background:rgba(53,167,255,.12);
+  color:var(--accent);font-size:10.5px;font-weight:600;letter-spacing:.02em;white-space:nowrap;
+}
+.device-opt.discovered:hover .dev-connect{background:rgba(53,167,255,.22);border-color:var(--accent);}
+html[data-theme="light"] .dev-connect{background:rgba(31,111,235,.08);border-color:rgba(31,111,235,.35);}
+html[data-theme="light"] .device-opt.discovered:hover .dev-connect{background:rgba(31,111,235,.16);}
 .dev-link{
   flex:none;font-size:10px;font-weight:600;letter-spacing:.04em;
   padding:2px 6px;border-radius:5px;white-space:nowrap;
@@ -594,6 +608,9 @@ html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
       <div class="card-head">
         <span>设备状态</span>
         <div class="spacer"></div>
+        <button class="icon-btn sm" id="btnDisconnect" type="button" title="仅支持断开无线设备" aria-label="断开当前无线设备" disabled>
+          <svg viewBox="0 0 24 24"><path d="M17 7h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1 0 1.43-.98 2.63-2.31 2.98l1.46 1.46C20.88 15.61 22 13.95 22 12c0-2.76-2.24-5-5-5Zm-1 4h-2.19l2 2H16v-2ZM2 4.27l3.11 3.11C3.29 8.12 2 9.91 2 12c0 2.76 2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1 0-1.59 1.2-2.9 2.75-3.08L8.73 11H8v2h2.73L13 15.27V17h1.73l4.01 4L20 19.74 3.27 3 2 4.27Z"/></svg>
+        </button>
         <button class="icon-btn sm" id="btnRefreshInfo" title="刷新设备信息">
           <svg viewBox="0 0 24 24"><path d="M17.65 6.35A7.96 7.96 0 0 0 12 4a8 8 0 1 0 7.73 10h-2.08A6 6 0 1 1 12 6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35Z"/></svg>
         </button>
@@ -816,6 +833,7 @@ html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
   const state = {
     serial: localStorage.getItem('tv.serial') || '',
     devices: [],
+    discovered: [],
     interval: parseInt(localStorage.getItem('tv.interval') || '140', 10),
     lastKeyAt: 0,
   };
@@ -929,8 +947,11 @@ html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
 
   /* ---------------- 设备 ---------------- */
   let deviceMenuSignature = null;
+  let disconnecting = false;
+  const connectingAddrs = new Set();
   const deviceMenu = $('deviceMenu');
   const deviceSelectWrap = $('deviceSelectWrap');
+  const btnDisconnect = $('btnDisconnect');
 
   function deviceLink(d){
     const s = d.serial || '';
@@ -951,7 +972,10 @@ html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
     const t = $('deviceTrigger');
     const cur = state.devices.find(d => d.serial === state.serial);
     if(!cur){
-      t.replaceChildren(el('span', 'dev-name', '未检测到设备'), el('span', 'dev-caret', '▾'));
+      const text = state.discovered.length
+        ? '发现 ' + state.discovered.length + ' 台可连接设备'
+        : '未检测到设备';
+      t.replaceChildren(el('span', 'dev-name', text), el('span', 'dev-caret', '▾'));
       return;
     }
     t.replaceChildren(
@@ -962,25 +986,53 @@ html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
   }
 
   function renderDeviceMenu(){
-    if(!state.devices.length){
-      deviceMenu.replaceChildren(el('div', 'device-empty', '未检测到设备'));
-      return;
-    }
-    const opts = state.devices.map((d) => {
+    const nodes = [];
+    state.devices.forEach((d) => {
       const b = el('button', 'device-opt' + (d.serial === state.serial ? ' sel' : ''));
       b.type = 'button';
       b.append(el('span', 'dev-name', (d.model || d.serial) + ' · ' + d.serial),
                linkBadge(deviceLink(d), d.state));
       b.addEventListener('click', () => selectDevice(d.serial));
-      return b;
+      nodes.push(b);
     });
-    deviceMenu.replaceChildren(...opts);
+    if(state.discovered.length){
+      nodes.push(el('div', 'device-sep', '发现的网络设备'));
+      state.discovered.forEach((d) => {
+        const busy = connectingAddrs.has(d.addr);
+        const b = el('button', 'device-opt discovered');
+        b.type = 'button';
+        b.disabled = busy;
+        if(d.name) b.title = d.name;
+        b.append(
+          el('span', 'dev-name', d.addr),
+          linkBadge('wifi', 'device'),
+          el('span', 'dev-connect', busy ? '连接中…' : '连接')
+        );
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          connectDiscovered(d.addr);
+        });
+        nodes.push(b);
+      });
+    }
+    if(!nodes.length) nodes.push(el('div', 'device-empty', '未检测到设备'));
+    deviceMenu.replaceChildren(...nodes);
+  }
+
+  function updateDisconnectButton(){
+    const cur = state.devices.find(d => d.serial === state.serial);
+    const can = !!cur && deviceLink(cur) === 'wifi';
+    btnDisconnect.disabled = !can || disconnecting;
+    btnDisconnect.title = disconnecting ? '正在断开…' : (can ? '断开 ' + cur.serial : '仅支持断开无线设备');
+    btnDisconnect.setAttribute('aria-label', btnDisconnect.title);
   }
 
   function renderDevices(){
     const signature = state.devices.map(d =>
       [d.serial, d.state, d.model, d.link].join(':')
-    ).join('|');
+    ).join('|')
+      + '#' + state.discovered.map(d => d.addr + ':' + d.name).join('|')
+      + '#' + Array.from(connectingAddrs).join(',');
 
     if(!state.devices.length){
       state.serial = '';
@@ -992,6 +1044,7 @@ html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
 
     renderDeviceTrigger();
     renderStatePill();
+    updateDisconnectButton();
     const menuSig = signature + '|' + state.serial;
     if(menuSig !== deviceMenuSignature){
       renderDeviceMenu();
@@ -1020,17 +1073,80 @@ html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
 
   $('deviceTrigger').addEventListener('click', () => toggleDeviceMenu());
 
+  async function connectDiscovered(addr){
+    if(connectingAddrs.has(addr)) return;
+    connectingAddrs.add(addr);
+    renderDevices();
+    pushLog('device', '正在连接 ' + addr);
+    try{
+      const r = await api('/api/connect', {addr}, 20000);
+      if(r && r.ok){
+        pushLog('device', '已连接 ' + addr);
+        showToast('已连接 ' + addr);
+        await refreshDevices(true);
+        if(state.devices.some(d => d.serial === addr)){
+          selectDevice(addr);   // 无论刷新时是否已自动选中，都立即拉取设备信息并收起菜单
+        }
+      }else{
+        const msg = (r && (r.error || r.message)) || '未知错误';
+        pushLog('device', '连接 ' + addr + ' 失败：' + msg, true);
+        showToast('连接失败：' + msg, true);
+      }
+    }catch(e){
+      const msg = String((e && e.message) || e || '未知错误');
+      pushLog('device', '连接 ' + addr + ' 失败：' + msg, true);
+      showToast('连接失败：' + msg, true);
+    }finally{
+      connectingAddrs.delete(addr);
+      renderDevices();
+    }
+  }
+
+  btnDisconnect.addEventListener('click', async () => {
+    btnDisconnect.blur();
+    const cur = state.devices.find(d => d.serial === state.serial);
+    if(!cur || deviceLink(cur) !== 'wifi' || disconnecting) return;
+    disconnecting = true;
+    updateDisconnectButton();
+    stopHold();
+    const serial = cur.serial;
+    pushLog('device', '正在断开 ' + serial);
+    try{
+      const r = await api('/api/disconnect', {serial}, 15000);
+      if(r && r.ok){
+        pushLog('device', '已断开 ' + serial);
+        showToast('已断开 ' + serial);
+        await refreshDevices(true);
+        refreshInfo();
+      }else{
+        const msg = (r && (r.error || r.message)) || '未知错误';
+        pushLog('device', '断开 ' + serial + ' 失败：' + msg, true);
+        showToast('断开失败：' + msg, true);
+      }
+    }catch(e){
+      const msg = String((e && e.message) || e || '未知错误');
+      pushLog('device', '断开 ' + serial + ' 失败：' + msg, true);
+      showToast('断开失败：' + msg, true);
+    }finally{
+      disconnecting = false;
+      updateDisconnectButton();
+    }
+  });
+
   async function refreshDevices(quiet){
     try{
       const r = await api('/api/devices');
       state.devices = r.devices || [];
+      state.discovered = r.discovered || [];
       renderDevices();
       if(!quiet){
-        pushLog('device', '发现 ' + state.devices.length + ' 台设备');
+        pushLog('device', '发现 ' + state.devices.length + ' 台设备'
+          + (state.discovered.length ? '，' + state.discovered.length + ' 台可连接' : ''));
       }
       return true;
     }catch(e){
       state.devices = [];
+      state.discovered = [];
       renderDevices();
       $('dot').className = 'dot off';
       $('statusText').textContent = '服务未响应';

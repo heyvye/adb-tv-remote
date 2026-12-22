@@ -106,6 +106,8 @@ def run_adb(args, serial=None, timeout=20):
 
 
 IP_SERIAL = re.compile(r"^(?:\[[0-9a-fA-F:]+\]|[\w.-]+):\d+$")
+HOSTNAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$")
+DISCOVERY_TYPES = ("_adb._tcp", "_adb-tls-connect._tcp")
 
 
 def device_link(serial, fields):
@@ -113,6 +115,124 @@ def device_link(serial, fields):
     if IP_SERIAL.match(serial) or "adb-tls-connect" in serial:
         return "wifi"
     return "usb"
+
+
+def normalize_connect_addr(value):
+    """校验并规范化网络 adb 地址（IP/主机名:端口），非法返回空字符串。"""
+    if not isinstance(value, str):
+        return ""
+    value = value.strip()
+    if value.startswith("["):
+        host, sep, rest = value[1:].partition("]")
+        if not sep or not rest.startswith(":"):
+            return ""
+        port_s = rest[1:]
+        try:
+            ip = ipaddress.IPv6Address(host)
+        except ValueError:
+            return ""
+        host_n = "[" + str(ip) + "]"
+    else:
+        host, sep, port_s = value.rpartition(":")
+        if not sep or not host:
+            return ""
+        try:
+            ip = ipaddress.ip_address(host)
+            host_n = "[" + str(ip) + "]" if ip.version == 6 else str(ip)
+        except ValueError:
+            if not HOSTNAME_RE.match(host) or ".." in host:
+                return ""
+            host_n = host
+    if not port_s.isdigit():
+        return ""
+    port = int(port_s)
+    if not (1 <= port <= 65535):
+        return ""
+    return host_n + ":" + str(port)
+
+
+def parse_mdns_services(text):
+    """解析 `adb mdns services` 输出，只保留可连接的 adb 服务。"""
+    items = []
+    seen = set()
+    for raw in text.splitlines():
+        parts = raw.strip().split()
+        if len(parts) < 3:
+            continue
+        name, stype, raw_addr = parts[0], parts[1].rstrip(".").lower(), parts[2]
+        if stype not in DISCOVERY_TYPES:
+            continue
+        addr = normalize_connect_addr(raw_addr)
+        if not addr or addr in seen:
+            continue
+        seen.add(addr)
+        items.append({"addr": addr, "name": name, "type": stype})
+    return items
+
+
+def discover_devices(connected=None):
+    """通过 adb mDNS 自动发现局域网内开启无线调试的设备，排除已连接的设备。"""
+    try:
+        _, out, _ = run_adb(["mdns", "services"], timeout=5)
+    except Exception:  # noqa: BLE001
+        return []
+    items = parse_mdns_services(out.decode("utf-8", "replace"))
+    connected = list(connected or ())
+    result = []
+    for item in items:
+        addr, name = item["addr"], item["name"]
+        if addr in connected:
+            continue
+        # 已配对的无线调试设备 serial 可能等于或包含 mDNS 服务名
+        if name and any(s == name or s.startswith(name + ".") for s in connected):
+            continue
+        result.append(item)
+    return result
+
+
+def connect_device(addr):
+    """执行 adb connect 连接指定网络设备。"""
+    rc, out, err = run_adb(["connect", addr], timeout=12)
+    raw = (out + b"\n" + err).decode("utf-8", "replace")
+    lines = [line.strip() for line in raw.splitlines() if line.strip() and not line.strip().startswith("*")]
+    message = lines[-1] if lines else ""
+    low = raw.lower()
+    ok = rc == 0 and "connected to" in low and not any(
+        word in low for word in ("failed", "cannot", "unable", "refused", "timed out", "no route")
+    )
+    return {
+        "ok": ok,
+        "addr": addr,
+        "message": message or ("已连接" if ok else "连接失败"),
+    }
+
+
+def is_network_serial(serial):
+    """只允许断开网络调试设备（IP:端口或 TLS 序列号），避免误传 USB 序列号或选项。"""
+    if not isinstance(serial, str) or not serial:
+        return False
+    if IP_SERIAL.match(serial):
+        return True
+    return bool(re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*adb-tls-connect[A-Za-z0-9._-]*$", serial))
+
+
+def disconnect_device(serial):
+    """执行 adb disconnect 断开指定网络设备。"""
+    if not is_network_serial(serial):
+        return {"ok": False, "serial": serial or "", "message": "只能断开无线调试设备"}
+    rc, out, err = run_adb(["disconnect", serial], timeout=10)
+    raw = (out + b"\n" + err).decode("utf-8", "replace")
+    lines = [line.strip() for line in raw.splitlines() if line.strip() and not line.strip().startswith("*")]
+    message = lines[-1] if lines else ""
+    low = raw.lower()
+    ok = rc == 0 and "disconnected" in low and not any(
+        word in low for word in ("error", "failed", "cannot", "no such device")
+    )
+    return {
+        "ok": ok,
+        "serial": serial,
+        "message": message or ("已断开" if ok else "断开失败"),
+    }
 
 
 def list_devices():
@@ -421,9 +541,11 @@ class Handler(BaseHTTPRequestHandler):
 
         if path == "/api/devices":
             try:
-                self._json({"ok": True, "devices": list_devices()})
+                devices = list_devices()
+                discovered = discover_devices([d["serial"] for d in devices])
+                self._json({"ok": True, "devices": devices, "discovered": discovered})
             except Exception as exc:  # noqa: BLE001
-                self._json({"ok": False, "error": str(exc), "devices": []})
+                self._json({"ok": False, "error": str(exc), "devices": [], "discovered": []})
             return
 
         if path == "/api/info":
@@ -478,6 +600,30 @@ class Handler(BaseHTTPRequestHandler):
             return
         if not isinstance(payload, dict):
             self._json({"ok": False, "error": "bad json"}, 400)
+            return
+
+        if path == "/api/connect":
+            addr = normalize_connect_addr(payload.get("addr"))
+            if not addr:
+                self._json({"ok": False, "error": "地址格式需为 IP:端口，例如 192.168.1.20:5555"}, 400)
+                return
+            try:
+                result = connect_device(addr)
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "addr": addr, "message": str(exc)}
+            self._json(result)
+            return
+
+        if path == "/api/disconnect":
+            target = payload.get("serial")
+            if not is_network_serial(target):
+                self._json({"ok": False, "error": "只能断开网络调试设备"}, 400)
+                return
+            try:
+                result = disconnect_device(target)
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "serial": target, "message": str(exc)}
+            self._json(result)
             return
 
         serial = payload.get("serial") or self._auto_serial()
