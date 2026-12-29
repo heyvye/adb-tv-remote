@@ -24,10 +24,12 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
 import webbrowser
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -35,7 +37,14 @@ HERE = Path(__file__).resolve().parent
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 ADB = None
-APP_VERSION = "1.0.0"
+APP_VERSION = "1.1.0"
+MAX_APK_BYTES = 2 * 1024 * 1024 * 1024
+INSTALL_TIMEOUT = 600
+UPLOAD_TIMEOUT = 120
+APK_CONTENT_TYPES = (
+    "application/vnd.android.package-archive",
+    "application/octet-stream",
+)
 
 
 # --------------------------------------------------------------------------
@@ -348,6 +357,154 @@ def device_info(serial):
 
 
 # --------------------------------------------------------------------------
+# APK 安装
+# --------------------------------------------------------------------------
+
+INSTALL_OPTION_FLAGS = (
+    ("replace", "-r"),
+    ("downgrade", "-d"),
+    ("grant", "-g"),
+    ("test", "-t"),
+)
+
+APK_ERROR_HINTS = {
+    "INSTALL_FAILED_ALREADY_EXISTS": "应用已存在，可勾选「覆盖安装」后重试",
+    "INSTALL_FAILED_UPDATE_INCOMPATIBLE": "与设备上已安装版本的签名不一致，需先卸载旧版本",
+    "INSTALL_FAILED_VERSION_DOWNGRADE": "版本号低于设备上已安装的版本，可勾选「允许降级」后重试",
+    "INSTALL_FAILED_DOWNGRADE": "版本号低于设备上已安装的版本，可勾选「允许降级」后重试",
+    "INSTALL_FAILED_INSUFFICIENT_STORAGE": "设备存储空间不足",
+    "INSTALL_FAILED_INVALID_APK": "APK 无效或已损坏",
+    "INSTALL_FAILED_INVALID_URI": "APK 路径无效",
+    "INSTALL_FAILED_NO_MATCHING_ABIS": "设备 CPU 架构与 APK 不匹配",
+    "INSTALL_FAILED_USER_RESTRICTED": "设备禁止安装，请检查电视的「未知来源安装」限制",
+    "INSTALL_FAILED_VERIFICATION_FAILURE": "系统安装校验未通过",
+    "INSTALL_FAILED_TEST_ONLY": "这是 testOnly 测试包，可勾选「允许测试包」后重试",
+    "INSTALL_FAILED_CONFLICTING_PROVIDER": "与设备上已有应用存在 ContentProvider 冲突",
+    "INSTALL_FAILED_DUPLICATE_PERMISSION": "与设备上已有应用存在重复权限冲突",
+    "INSTALL_FAILED_MISSING_SHARED_LIBRARY": "设备缺少 APK 所需的共享库",
+    "INSTALL_FAILED_OLDER_SDK": "设备 Android 版本低于 APK 要求",
+    "INSTALL_PARSE_FAILED_NO_CERTIFICATES": "APK 未签名",
+    "INSTALL_PARSE_FAILED_INCONSISTENT_CERTIFICATES": "APK 签名不一致",
+    "INSTALL_PARSE_FAILED_NOT_APK": "文件不是有效的 APK",
+    "INSTALL_PARSE_FAILED_BAD_MANIFEST": "APK 的 AndroidManifest.xml 无法解析",
+    "INSTALL_CANCELED_BY_USER": "设备上取消了安装",
+    "INSTALL_FAILED_ABORTED": "安装被设备中止",
+}
+
+INSTALLING_LOCK = threading.Lock()
+INSTALLING_SERIALS = set()
+
+
+def begin_install(serial):
+    """占用某台设备的安装名额，同一台设备同时只允许一个安装任务。"""
+    with INSTALLING_LOCK:
+        if serial in INSTALLING_SERIALS:
+            return False
+        INSTALLING_SERIALS.add(serial)
+        return True
+
+
+def end_install(serial):
+    with INSTALLING_LOCK:
+        INSTALLING_SERIALS.discard(serial)
+
+
+def sanitize_apk_name(value):
+    """只保留文件名部分并强制 .apk 后缀，非法返回空字符串。"""
+    if not isinstance(value, str):
+        return ""
+    name = re.split(r"[\\/]", value.strip())[-1]
+    name = re.sub(r"[\x00-\x1f\x7f]", "", name).strip()
+    if not name.lower().endswith(".apk"):
+        return ""
+    stem = name[:-4].strip() or "app"
+    if len(stem) > 120:
+        stem = stem[:120]
+    return stem + name[-4:]
+
+
+def is_valid_apk(path):
+    """APK 本质是 ZIP，且必须包含非空的 AndroidManifest.xml。"""
+    try:
+        with zipfile.ZipFile(path) as zf:
+            return zf.getinfo("AndroidManifest.xml").file_size > 0
+    except (zipfile.BadZipFile, zipfile.LargeZipFile, OSError, KeyError, ValueError):
+        return False
+
+
+def normalize_install_options(options):
+    if not isinstance(options, dict):
+        options = {}
+
+    def pick(name, default):
+        value = options.get(name, default)
+        return value if isinstance(value, bool) else default
+
+    return {
+        "replace": pick("replace", True),
+        "downgrade": pick("downgrade", False),
+        "grant": pick("grant", False),
+        "test": pick("test", False),
+    }
+
+
+def install_options_from_query(query):
+    """从查询参数读取安装选项；未给出的选项沿用默认值（默认只覆盖安装）。"""
+    options = normalize_install_options(None)
+    for key in options:
+        values = query.get(key)
+        if values:
+            options[key] = values[0].lower() in ("1", "true", "yes", "on")
+    return options
+
+
+def parse_install_result(rc, out, err):
+    """解析 adb install 输出，返回 ok / code / message / detail。"""
+    out_text = out.decode("utf-8", "replace").strip()
+    err_text = err.decode("utf-8", "replace").strip()
+    raw = "\n".join(part for part in (out_text, err_text) if part).strip()
+    if rc == 0 and "Success" in raw:
+        return {"ok": True, "code": "", "message": "安装成功", "detail": raw}
+    if raw.lower() == "adb timeout":
+        return {
+            "ok": False,
+            "code": "TIMEOUT",
+            "message": "安装超时（设备可能仍在处理，请检查设备上的安装结果）",
+            "detail": raw,
+        }
+    m = re.search(r"Failure\s*\[([A-Z0-9_]+)(?::\s*([^\]]*))?\]", raw)
+    if m:
+        code = m.group(1)
+        reason = (m.group(2) or "").strip()
+        if code in APK_ERROR_HINTS:
+            message = APK_ERROR_HINTS[code]
+        elif reason:
+            message = "安装失败：" + code + "（" + reason + "）"
+        else:
+            message = "安装失败：" + code
+        return {"ok": False, "code": code, "message": message, "detail": raw}
+    if rc == 0:
+        message = "adb 未返回安装结果"
+    else:
+        message = raw or "安装失败"
+    return {"ok": False, "code": "", "message": message, "detail": raw}
+
+
+def install_apk(serial, apk_path, options=None):
+    opts = normalize_install_options(options)
+    args = ["install"]
+    for key, flag in INSTALL_OPTION_FLAGS:
+        if opts.get(key):
+            args.append(flag)
+    args.append(str(apk_path))
+    t0 = time.monotonic()
+    rc, out, err = run_adb(args, serial=serial, timeout=INSTALL_TIMEOUT)
+    result = parse_install_result(rc, out, err)
+    result["ms"] = int((time.monotonic() - t0) * 1000)
+    return result
+
+
+# --------------------------------------------------------------------------
 # 长按连发
 # --------------------------------------------------------------------------
 
@@ -580,17 +737,135 @@ class Handler(BaseHTTPRequestHandler):
 
         self._send(404, "not found", "text/plain; charset=utf-8")
 
+    def _handle_install(self, parsed, ctype):
+        if ctype not in APK_CONTENT_TYPES:
+            self._reject(415, "Content-Type 需为 application/vnd.android.package-archive")
+            return
+        query = urllib.parse.parse_qs(parsed.query)
+        serial = ((query.get("serial") or [""])[0] or "").strip()
+        if not serial:
+            self._reject(400, "缺少设备序列号")
+            return
+        raw_name = self.headers.get("X-File-Name")
+        if raw_name:
+            name = sanitize_apk_name(urllib.parse.unquote(raw_name))
+            if not name:
+                self._reject(400, "APK 文件名无效或不是 .apk 文件")
+                return
+        else:
+            name = "app.apk"
+
+        raw_length = self.headers.get("Content-Length")
+        if raw_length is None:
+            self._reject(411, "缺少 Content-Length")
+            return
+        try:
+            length = int(raw_length)
+        except (TypeError, ValueError):
+            self._reject(400, "Content-Length 无效")
+            return
+        if length <= 0:
+            self._reject(400, "APK 文件为空")
+            return
+        if length > MAX_APK_BYTES:
+            limit_mb = MAX_APK_BYTES // (1024 * 1024)
+            self._reject(413, f"APK 过大，最大支持 {limit_mb} MB")
+            return
+
+        try:
+            devices = list_devices()
+        except Exception as exc:  # noqa: BLE001
+            self._reject(500, f"读取设备列表失败：{exc}")
+            return
+        if not any(d["serial"] == serial and d["state"] == "device" for d in devices):
+            self._reject(409, "设备不在线或未授权，请刷新设备列表后重试")
+            return
+
+        if not begin_install(serial):
+            self._reject(409, "该设备正在安装，请等待完成")
+            return
+
+        options = install_options_from_query(query)
+        fd = None
+        tmp_path = None
+        timeout_set = False
+        prev_timeout = None
+        lock_held = True
+        try:
+            # 流式写入临时文件，避免把大 APK 整体读进内存；临时文件名不取自上传文件名
+            fd, tmp_path = tempfile.mkstemp(prefix="adb_remote_", suffix=".apk")
+            prev_timeout = self.connection.gettimeout()
+            self.connection.settimeout(UPLOAD_TIMEOUT)
+            timeout_set = True
+            with os.fdopen(fd, "wb") as fp:
+                fd = None
+                remaining = length
+                while remaining > 0:
+                    chunk = self.rfile.read(min(1024 * 1024, remaining))
+                    if not chunk:
+                        raise ConnectionError("上传中断")
+                    fp.write(chunk)
+                    remaining -= len(chunk)
+            if not is_valid_apk(tmp_path):
+                self._json({"ok": False, "error": "文件不是有效的 APK（缺少 AndroidManifest.xml）"}, 400)
+                return
+            try:
+                result = install_apk(serial, tmp_path, options)
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "ms": 0, "code": "", "message": str(exc), "detail": ""}
+            # 返回响应前先删临时文件并释放设备锁，客户端拿到结果时资源已清理完毕
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+            else:
+                tmp_path = None
+            end_install(serial)
+            lock_held = False
+            result.update({"serial": serial, "filename": name, "size": length})
+            self._json(result)
+        except (TimeoutError, socket.timeout):
+            self.close_connection = True
+            self._json({"ok": False, "error": "上传超时"}, 400)
+        except ConnectionError as exc:
+            self.close_connection = True
+            self._json({"ok": False, "error": str(exc) or "上传中断"}, 400)
+        except OSError as exc:
+            self.close_connection = True
+            self._json({"ok": False, "error": "保存上传文件失败：" + str(exc)}, 500)
+        finally:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            if tmp_path:
+                try:
+                    os.unlink(tmp_path)
+                except OSError:
+                    pass
+            if timeout_set:
+                try:
+                    self.connection.settimeout(prev_timeout)
+                except OSError:
+                    pass
+            if lock_held:
+                end_install(serial)
+
     def do_POST(self):
         if not self._origin_allowed():
             self._reject(403, "forbidden")
             return
-        # 只接受 JSON 请求体：跨站页面用 text/plain 也能发简单请求，必须挡掉
+        parsed = urllib.parse.urlparse(self.path)
+        path = parsed.path
         ctype = (self.headers.get("Content-Type") or "").split(";")[0].strip().lower()
+        if path == "/api/install":
+            self._handle_install(parsed, ctype)
+            return
+        # 其余接口只接受 JSON 请求体：跨站页面用 text/plain 也能发简单请求，必须挡掉
         if ctype != "application/json":
             self._reject(415, "Content-Type 需为 application/json")
             return
-        parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b"{}"
         try:

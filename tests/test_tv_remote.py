@@ -3,13 +3,25 @@
 """不依赖真实 adb 的本地自测：python -m unittest discover -s tests -v"""
 
 import http.client
+import io
 import json
+import os
+import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
+import zipfile
 from unittest import mock
 
 import tv_remote
+
+
+def make_apk_bytes():
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("AndroidManifest.xml", b"<manifest/>")
+    return buf.getvalue()
 
 
 class ParseDeviceInfoTest(unittest.TestCase):
@@ -147,6 +159,157 @@ class DiscoveryTest(unittest.TestCase):
         self.assertFalse(result["ok"])
 
 
+class ApkValidationTest(unittest.TestCase):
+    def test_sanitize_name(self):
+        self.assertEqual(tv_remote.sanitize_apk_name("我的应用.apk"), "我的应用.apk")
+        self.assertEqual(tv_remote.sanitize_apk_name("C:\\tmp\\demo.APK"), "demo.APK")
+        self.assertEqual(tv_remote.sanitize_apk_name("../../evil.apk"), "evil.apk")
+        self.assertEqual(tv_remote.sanitize_apk_name("a\x00b\n.apk"), "ab.apk")
+        for bad in ("", "app.zip", "app.exe", "../", None):
+            self.assertEqual(tv_remote.sanitize_apk_name(bad), "", repr(bad))
+
+    def test_valid_apk_requires_manifest(self):
+        with tempfile.TemporaryDirectory() as td:
+            good = os.path.join(td, "good.apk")
+            with zipfile.ZipFile(good, "w") as zf:
+                zf.writestr("AndroidManifest.xml", b"<manifest/>")
+            self.assertTrue(tv_remote.is_valid_apk(good))
+
+            no_manifest = os.path.join(td, "no_manifest.apk")
+            with zipfile.ZipFile(no_manifest, "w") as zf:
+                zf.writestr("classes.dex", b"x")
+            self.assertFalse(tv_remote.is_valid_apk(no_manifest))
+
+            empty_manifest = os.path.join(td, "empty_manifest.apk")
+            with zipfile.ZipFile(empty_manifest, "w") as zf:
+                zf.writestr("AndroidManifest.xml", b"")
+            self.assertFalse(tv_remote.is_valid_apk(empty_manifest))
+
+            not_zip = os.path.join(td, "not.apk")
+            with open(not_zip, "wb") as f:
+                f.write(b"hello")
+            self.assertFalse(tv_remote.is_valid_apk(not_zip))
+            self.assertFalse(tv_remote.is_valid_apk(os.path.join(td, "missing.apk")))
+
+
+class InstallOptionsTest(unittest.TestCase):
+    def test_query_defaults_and_values(self):
+        query = urllib.parse.parse_qs("downgrade=1&grant=true&test=0")
+        opts = tv_remote.install_options_from_query(query)
+        self.assertEqual(
+            opts, {"replace": True, "downgrade": True, "grant": True, "test": False})
+        query = urllib.parse.parse_qs("replace=0")
+        opts = tv_remote.install_options_from_query(query)
+        self.assertEqual(
+            opts, {"replace": False, "downgrade": False, "grant": False, "test": False})
+
+    def test_unknown_and_invalid_options_ignored(self):
+        opts = tv_remote.normalize_install_options(
+            {"grant": True, "replace": "no", "evil": True, "-x": 1})
+        self.assertEqual(
+            opts, {"replace": True, "downgrade": False, "grant": True, "test": False})
+        self.assertEqual(
+            tv_remote.normalize_install_options(None),
+            {"replace": True, "downgrade": False, "grant": False, "test": False})
+
+
+class InstallResultTest(unittest.TestCase):
+    def test_success(self):
+        r = tv_remote.parse_install_result(
+            0, b"Performing Streamed Install\nSuccess\n", b"")
+        self.assertTrue(r["ok"])
+        self.assertEqual(r["code"], "")
+        self.assertEqual(r["message"], "安装成功")
+
+    def test_failure_known_code(self):
+        raw = (
+            b"Performing Streamed Install\nadb: failed to install app.apk: "
+            b"Failure [INSTALL_FAILED_VERSION_DOWNGRADE: Update version code 1 is lower]\n"
+        )
+        r = tv_remote.parse_install_result(1, raw, b"")
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["code"], "INSTALL_FAILED_VERSION_DOWNGRADE")
+        self.assertIn("允许降级", r["message"])
+        self.assertIn("Failure", r["detail"])
+
+    def test_failure_unknown_code_keeps_reason(self):
+        r = tv_remote.parse_install_result(
+            1, b"Failure [INSTALL_FAILED_SOMETHING: some reason]", b"")
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["code"], "INSTALL_FAILED_SOMETHING")
+        self.assertIn("some reason", r["message"])
+
+    def test_failure_without_code_uses_raw(self):
+        r = tv_remote.parse_install_result(1, b"", b"adb: device 'S1' not found")
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["code"], "")
+        self.assertIn("not found", r["message"])
+        self.assertIn("not found", r["detail"])
+
+    def test_nonzero_exit_is_failure_even_with_success_word(self):
+        r = tv_remote.parse_install_result(1, b"Success\nweird", b"")
+        self.assertFalse(r["ok"])
+
+    def test_timeout(self):
+        r = tv_remote.parse_install_result(1, b"", b"adb timeout")
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["code"], "TIMEOUT")
+        self.assertIn("超时", r["message"])
+
+    def test_zero_exit_without_success_word(self):
+        r = tv_remote.parse_install_result(0, b"", b"")
+        self.assertFalse(r["ok"])
+        self.assertIn("未返回", r["message"])
+
+
+class InstallApkTest(unittest.TestCase):
+    def test_flags_and_timeout(self):
+        with mock.patch.object(tv_remote, "run_adb",
+                               return_value=(0, b"Success\n", b"")) as run:
+            r = tv_remote.install_apk(
+                "S1", "C:/tmp/a b.apk",
+                {"replace": True, "downgrade": False, "grant": True, "test": True})
+        args, kwargs = run.call_args
+        self.assertEqual(args[0], ["install", "-r", "-g", "-t", "C:/tmp/a b.apk"])
+        self.assertEqual(kwargs, {"serial": "S1", "timeout": tv_remote.INSTALL_TIMEOUT})
+        self.assertTrue(r["ok"])
+        self.assertGreaterEqual(r["ms"], 0)
+
+    def test_defaults_to_replace_only(self):
+        with mock.patch.object(tv_remote, "run_adb",
+                               return_value=(0, b"Success\n", b"")) as run:
+            tv_remote.install_apk("S1", "/tmp/a.apk")
+        self.assertEqual(run.call_args[0][0], ["install", "-r", "/tmp/a.apk"])
+
+    def test_replace_can_be_disabled(self):
+        with mock.patch.object(tv_remote, "run_adb",
+                               return_value=(0, b"Success\n", b"")) as run:
+            tv_remote.install_apk("S1", "/tmp/a.apk", {"replace": False})
+        self.assertEqual(run.call_args[0][0], ["install", "/tmp/a.apk"])
+
+    def test_failure_result(self):
+        with mock.patch.object(
+                tv_remote, "run_adb",
+                return_value=(1, b"Failure [INSTALL_FAILED_INSUFFICIENT_STORAGE]\n", b"")):
+            r = tv_remote.install_apk("S1", "/tmp/a.apk")
+        self.assertFalse(r["ok"])
+        self.assertEqual(r["code"], "INSTALL_FAILED_INSUFFICIENT_STORAGE")
+        self.assertIn("存储", r["message"])
+
+
+class InstallLockTest(unittest.TestCase):
+    def test_single_device_lock(self):
+        serial = "TEST-LOCK-DEVICE"
+        tv_remote.end_install(serial)
+        self.assertTrue(tv_remote.begin_install(serial))
+        self.assertFalse(tv_remote.begin_install(serial))
+        self.assertTrue(tv_remote.begin_install(serial + "-2"))
+        tv_remote.end_install(serial)
+        tv_remote.end_install(serial + "-2")
+        self.assertTrue(tv_remote.begin_install(serial))
+        tv_remote.end_install(serial)
+
+
 class HostHeaderTest(unittest.TestCase):
     def test_allowed(self):
         for value in ("localhost", "localhost:8765", "127.0.0.1:8765",
@@ -190,6 +353,19 @@ class FakeHandlerTest(unittest.TestCase):
         payload = res.read()
         conn.close()
         return res.status, payload
+
+    def upload_request(self, serial="S1", name="demo.apk", data=None,
+                       ctype="application/vnd.android.package-archive",
+                       extra_headers=None, query=""):
+        if data is None:
+            data = make_apk_bytes()
+        headers = {"Content-Type": ctype}
+        if name is not None:
+            headers["X-File-Name"] = urllib.parse.quote(name, safe="")
+        if extra_headers:
+            headers.update(extra_headers)
+        path = "/api/install?serial=" + urllib.parse.quote(serial, safe="") + query
+        return self.request("POST", path, raw_body=data, headers=headers)
 
     def test_get_ping_ok(self):
         status, body = self.request("GET", "/api/ping")
@@ -266,6 +442,127 @@ class FakeHandlerTest(unittest.TestCase):
             headers={"Content-Type": "text/plain"},
         )
         self.assertEqual(status, 415)
+
+    def test_install_success_streams_apk_and_cleans_temp(self):
+        apk = make_apk_bytes()
+        seen = {}
+
+        def fake_install(serial, path, options):
+            seen.update(serial=serial, path=path, options=options,
+                        exists=os.path.exists(path))
+            with open(path, "rb") as f:
+                seen["data"] = f.read()
+            return {"ok": True, "ms": 12, "code": "", "message": "安装成功",
+                    "detail": "Success"}
+
+        devices = [{"serial": "S1", "state": "device", "model": "Phone", "link": "usb"}]
+        with mock.patch.object(tv_remote, "list_devices", return_value=devices), \
+             mock.patch.object(tv_remote, "install_apk", side_effect=fake_install) as install:
+            status, body = self.upload_request(
+                "S1", "测试 应用.apk", apk, query="&replace=0&grant=1&test=1")
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertTrue(data["ok"])
+        self.assertEqual(data["serial"], "S1")
+        self.assertEqual(data["filename"], "测试 应用.apk")
+        self.assertEqual(data["size"], len(apk))
+        self.assertEqual(seen["serial"], "S1")
+        self.assertTrue(seen["exists"])
+        self.assertEqual(seen["data"], apk)
+        self.assertEqual(
+            seen["options"],
+            {"replace": False, "downgrade": False, "grant": True, "test": True})
+        install.assert_called_once()
+        self.assertFalse(os.path.exists(seen["path"]))
+        self.assertTrue(tv_remote.begin_install("S1"))
+        tv_remote.end_install("S1")
+
+    def test_install_defaults_name_and_options(self):
+        devices = [{"serial": "S1", "state": "device", "model": "Phone", "link": "usb"}]
+        result = {"ok": True, "ms": 1, "code": "", "message": "安装成功", "detail": "Success"}
+        with mock.patch.object(tv_remote, "list_devices", return_value=devices), \
+             mock.patch.object(tv_remote, "install_apk", return_value=result) as install:
+            status, body = self.upload_request("S1", name=None)
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertEqual(data["filename"], "app.apk")
+        self.assertEqual(install.call_args[0][2],
+                         {"replace": True, "downgrade": False, "grant": False, "test": False})
+
+    def test_install_failure_is_json(self):
+        devices = [{"serial": "S1", "state": "device", "model": "Phone", "link": "usb"}]
+        result = {"ok": False, "ms": 8, "code": "INSTALL_FAILED_VERSION_DOWNGRADE",
+                  "message": "版本号低于设备上已安装的版本，可勾选「允许降级」后重试",
+                  "detail": "Failure [INSTALL_FAILED_VERSION_DOWNGRADE]"}
+        with mock.patch.object(tv_remote, "list_devices", return_value=devices), \
+             mock.patch.object(tv_remote, "install_apk", return_value=result):
+            status, body = self.upload_request("S1")
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertFalse(data["ok"])
+        self.assertEqual(data["code"], "INSTALL_FAILED_VERSION_DOWNGRADE")
+        self.assertIn("允许降级", data["message"])
+
+    def test_install_requires_apk_content_type(self):
+        with mock.patch.object(tv_remote, "install_apk") as install:
+            status, _ = self.upload_request("S1", ctype="application/json")
+        self.assertEqual(status, 415)
+        install.assert_not_called()
+
+    def test_install_rejects_foreign_origin(self):
+        with mock.patch.object(tv_remote, "install_apk") as install:
+            status, _ = self.upload_request(
+                "S1", extra_headers={"Origin": "http://evil.example"})
+        self.assertEqual(status, 403)
+        install.assert_not_called()
+
+    def test_install_validates_serial_and_name(self):
+        devices = [{"serial": "S1", "state": "device", "model": "Phone", "link": "usb"}]
+        with mock.patch.object(tv_remote, "list_devices", return_value=devices), \
+             mock.patch.object(tv_remote, "install_apk") as install:
+            status, _ = self.request(
+                "POST", "/api/install", raw_body=make_apk_bytes(),
+                headers={"Content-Type": "application/vnd.android.package-archive"})
+            self.assertEqual(status, 400)
+            status, _ = self.upload_request("S1", "evil.exe")
+            self.assertEqual(status, 400)
+        install.assert_not_called()
+
+    def test_install_rejects_offline_device(self):
+        devices = [{"serial": "S1", "state": "unauthorized", "model": "Phone",
+                    "link": "usb"}]
+        with mock.patch.object(tv_remote, "list_devices", return_value=devices), \
+             mock.patch.object(tv_remote, "install_apk") as install:
+            status, _ = self.upload_request("S1")
+        self.assertEqual(status, 409)
+        install.assert_not_called()
+
+    def test_install_rejects_invalid_apk(self):
+        devices = [{"serial": "S1", "state": "device", "model": "Phone", "link": "usb"}]
+        with mock.patch.object(tv_remote, "list_devices", return_value=devices), \
+             mock.patch.object(tv_remote, "install_apk") as install:
+            status, body = self.upload_request("S1", "fake.apk", b"not an apk")
+        self.assertEqual(status, 400)
+        self.assertIn("APK", json.loads(body)["error"])
+        install.assert_not_called()
+
+    def test_install_rejects_too_large(self):
+        with mock.patch.object(tv_remote, "MAX_APK_BYTES", 8), \
+             mock.patch.object(tv_remote, "install_apk") as install:
+            status, _ = self.upload_request("S1", data=b"x" * 16)
+        self.assertEqual(status, 413)
+        install.assert_not_called()
+
+    def test_install_rejects_busy_device(self):
+        devices = [{"serial": "S1", "state": "device", "model": "Phone", "link": "usb"}]
+        with mock.patch.object(tv_remote, "list_devices", return_value=devices), \
+             mock.patch.object(tv_remote, "begin_install", return_value=False), \
+             mock.patch.object(tv_remote, "end_install") as end, \
+             mock.patch.object(tv_remote, "install_apk") as install:
+            status, _ = self.upload_request("S1")
+        self.assertEqual(status, 409)
+        install.assert_not_called()
+        end.assert_not_called()
 
     def test_key_range_checked(self):
         for code in (-1, 338, "abc", None):

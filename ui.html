@@ -171,7 +171,7 @@ html[data-theme="light"] .dev-link.bad.usb,html[data-theme="light"] .dev-link.ba
 .side-stage > .card:last-child{flex:1;display:flex;flex-direction:column;min-height:0;}
 @media (max-width:1000px){
   .app{grid-template-columns:1fr;}
-  .side-pad{order:-1;}
+  .app .side-pad{order:-1;position:static;}
   .side-stage{contain:none;}
   .side-stage > .card:last-child{flex:none;}
   .side-stage > .card:last-child .log{height:200px;flex:none;}
@@ -206,14 +206,15 @@ html[data-theme="light"] .dev-link.bad.usb,html[data-theme="light"] .dev-link.ba
 html[data-theme="light"] .pill .v.state-ok{color:#0a8f76;}
 html[data-theme="light"] .pill .v.state-bad{color:#d93a3a;}
 .shot-slot{flex:none;align-self:stretch;width:62px;display:flex;}
-.shot-btn{
-  flex:1;min-width:0;height:100%;
+.shot-btn,.activity-apk{
   display:grid;place-items:center;padding:0;cursor:pointer;
   background:var(--panel-2);border:1px solid var(--line-soft);border-radius:12px;
   color:var(--text-2);transition:border-color .15s, color .15s, background .15s;
 }
-.shot-btn svg{width:21px;height:21px;fill:currentColor;}
-.shot-btn:hover{border-color:var(--accent);color:var(--accent);}
+.shot-btn{flex:1;min-width:0;height:100%;}
+.activity-apk{flex:none;width:62px;height:62px;}
+.shot-btn svg,.activity-apk svg{width:21px;height:21px;fill:currentColor;}
+.shot-btn:hover,.activity-apk:hover{border-color:var(--accent);color:var(--accent);}
 .shot-btn.active{
   border-color:var(--accent);color:var(--accent);
   background:rgba(53,167,255,.12);
@@ -223,8 +224,12 @@ html[data-theme="light"] .shot-btn.active{
   border-color:#1f6feb;color:#1f6feb;background:rgba(31,111,235,.08);
   box-shadow:0 0 0 1px rgba(31,111,235,.2) inset;
 }
+.activity-row{
+  margin:12px 18px 18px;display:flex;align-items:center;gap:10px;
+}
 .activity-box{
-  margin:12px 18px 18px;padding:14px 16px;border-radius:13px;
+  flex:1;min-width:0;height:62px;padding:11px 16px;border-radius:12px;
+  display:flex;flex-direction:column;gap:6px;
   background:linear-gradient(180deg,rgba(53,167,255,.08),rgba(53,167,255,.02));
   border:1px solid rgba(53,167,255,.2);
 }
@@ -234,12 +239,14 @@ html[data-theme="light"] .activity-box{
 }
 .activity-box .k{
   font-size:10.5px;letter-spacing:.11em;color:var(--dim);
-  text-transform:uppercase;margin-bottom:8px;
+  text-transform:uppercase;line-height:1.2;
 }
 .activity-box .v{
   font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  font-size:13px;color:var(--accent);word-break:break-all;line-height:1.65;
+  font-size:13px;color:var(--accent);line-height:1.45;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
+.activity-apk:focus-visible{outline:2px solid var(--accent);outline-offset:2px;}
 
 /* ---------- 日志 ---------- */
 .log{
@@ -471,12 +478,14 @@ html[data-theme="light"] .rate-opt.active{color:#1f6feb;background:rgba(31,111,2
 }
 .modal-head .t{font-size:14px;font-weight:600;color:var(--text);letter-spacing:.01em;}
 .modal-head .n{font-size:11px;color:var(--dim);margin-top:4px;letter-spacing:.02em;}
+.modal-head .n.err{color:var(--danger);}
 .btn-x{
   flex:none;width:28px;height:28px;border-radius:9px;cursor:pointer;
   border:1px solid var(--line);background:transparent;color:var(--text-2);
   font-size:12px;line-height:1;font-family:inherit;transition:.15s;
 }
 .btn-x:hover{background:var(--panel-3);color:var(--text);border-color:#48627d;}
+.btn-x:disabled{opacity:.38;cursor:default;pointer-events:none;}
 
 .kc-grid{display:grid;grid-template-columns:1fr 1fr;gap:0;padding:10px 12px 12px;flex:1;min-height:0;overflow-y:auto;}
 .kc-col{display:flex;flex-direction:column;padding-right:12px;}
@@ -558,6 +567,94 @@ html[data-theme="light"] .about-repo-btn{
   border-color:rgba(31,111,235,.4);background:rgba(31,111,235,.08);color:#1f6feb;
 }
 html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
+
+/* ---------------- 安装 APK 弹窗 ---------------- */
+.modal.center .apk-box{width:min(500px,calc(100vw - 28px));}
+.apk-body{
+  display:flex;flex-direction:column;gap:14px;
+  padding:16px 18px;overflow-y:auto;
+}
+.apk-drop{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;
+  min-height:112px;padding:16px;border:1px dashed var(--line);border-radius:12px;
+  background:var(--panel-2);text-align:center;cursor:pointer;outline:none;
+  transition:border-color .15s, background .15s;
+}
+.apk-drop:hover,.apk-drop:focus-visible,.apk-drop.drag{
+  border-color:var(--accent);background:rgba(53,167,255,.08);
+}
+html[data-theme="light"] .apk-drop:hover,
+html[data-theme="light"] .apk-drop:focus-visible,
+html[data-theme="light"] .apk-drop.drag{background:rgba(31,111,235,.06);}
+.apk-drop.disabled{opacity:.55;cursor:default;pointer-events:none;}
+.apk-drop-t{font-size:13px;font-weight:600;color:var(--text);}
+.apk-drop-n{font-size:11px;color:var(--dim);line-height:1.6;}
+.apk-file{max-width:100%;font-size:12px;line-height:1.55;color:var(--accent);word-break:break-all;}
+.apk-file[hidden],.apk-progress[hidden],.apk-result[hidden],.apk-detail[hidden]{display:none;}
+.apk-opts{display:flex;flex-direction:column;gap:9px;}
+.apk-opts.locked .apk-opt{opacity:.55;cursor:default;}
+.apk-opt{
+  display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:9px;row-gap:2px;
+  align-items:start;font-size:12.5px;color:var(--text);cursor:pointer;
+}
+.apk-opt input{margin:2px 0 0;accent-color:var(--accent);cursor:pointer;}
+.apk-opt input:disabled{cursor:default;}
+.apk-opt code{
+  margin-left:4px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:10.5px;color:var(--dim);
+}
+.apk-opt-n{grid-column:2;font-size:11px;color:var(--dim);line-height:1.5;}
+.apk-progress{display:flex;flex-direction:column;gap:7px;}
+.apk-bar{height:7px;border-radius:999px;background:var(--panel-3);overflow:hidden;}
+.apk-bar-fill{
+  height:100%;width:0;border-radius:inherit;
+  background:linear-gradient(90deg,var(--accent),var(--accent-2));
+  transition:width .12s linear;
+}
+.apk-bar.busy .apk-bar-fill{
+  width:100%;background:linear-gradient(90deg,var(--accent),var(--accent-2),var(--accent));
+  background-size:200% 100%;animation:apk-flow 1.2s linear infinite;
+}
+@keyframes apk-flow{to{background-position:-200% 0;}}
+.apk-status{font-size:11.5px;color:var(--text-2);line-height:1.6;word-break:break-all;}
+.apk-result{
+  display:flex;flex-direction:column;gap:5px;
+  padding:11px 13px;border-radius:11px;
+  border:1px solid var(--line-soft);background:var(--panel-2);
+}
+.apk-result.ok{border-color:rgba(46,230,197,.35);background:rgba(46,230,197,.08);}
+.apk-result.err{border-color:rgba(255,93,116,.4);background:rgba(255,93,116,.08);}
+.apk-result-t{font-size:12.5px;font-weight:600;color:var(--text);}
+.apk-result.ok .apk-result-t{color:var(--accent-2);}
+.apk-result.err .apk-result-t{color:var(--danger);}
+html[data-theme="light"] .apk-result.ok .apk-result-t{color:#0a8f76;}
+html[data-theme="light"] .apk-result.err .apk-result-t{color:#d93a3a;}
+.apk-result-m{font-size:12px;color:var(--text-2);line-height:1.65;word-break:break-all;}
+.apk-detail{
+  margin:4px 0 0;padding:8px 10px;max-height:120px;overflow:auto;
+  border:1px solid var(--line-soft);border-radius:8px;background:var(--bg);
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:11px;line-height:1.6;color:var(--text-2);
+  white-space:pre-wrap;word-break:break-all;
+}
+.apk-foot{
+  display:flex;align-items:center;justify-content:flex-end;gap:10px;
+  padding:12px 18px;border-top:1px solid var(--line-soft);flex:none;
+}
+.btn-primary,.btn-secondary{
+  height:34px;padding:0 15px;border-radius:9px;cursor:pointer;
+  font-family:inherit;font-size:12px;font-weight:600;transition:.15s;
+}
+.btn-secondary{border:1px solid var(--line);background:transparent;color:var(--text-2);}
+.btn-secondary:hover{border-color:#48627d;color:var(--text);}
+.btn-primary{
+  border:1px solid rgba(53,167,255,.5);
+  background:rgba(53,167,255,.16);color:var(--accent);
+}
+.btn-primary:hover{background:rgba(53,167,255,.25);border-color:var(--accent);}
+.btn-primary:disabled,.btn-secondary:disabled{opacity:.4;cursor:default;pointer-events:none;}
+html[data-theme="light"] .btn-primary{border-color:rgba(31,111,235,.45);background:rgba(31,111,235,.1);color:#1f6feb;}
+html[data-theme="light"] .btn-primary:hover{background:rgba(31,111,235,.18);}
 </style>
 </head>
 <body>
@@ -638,9 +735,14 @@ html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
           </button>
         </span>
       </div>
-      <div class="activity-box">
-        <div class="k">当前 Activity</div>
-        <div class="v" id="mActivity">—</div>
+      <div class="activity-row">
+        <div class="activity-box">
+          <div class="k">当前 Activity</div>
+          <div class="v" id="mActivity">—</div>
+        </div>
+        <button class="activity-apk" id="btnApk" type="button" title="安装 APK" aria-label="安装 APK">
+          <svg viewBox="0 0 24 24"><path d="M9 16h6v-6h4l-7-7-7 7h4v6Zm-4 2h14v2H5v-2Z"/></svg>
+        </button>
       </div>
     </div>
 
@@ -792,6 +894,62 @@ html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
         <svg viewBox="0 0 24 24"><path d="M12 .5a12 12 0 0 0-3.8 23.4c.6.1.8-.3.8-.6v-2.1c-3.3.7-4-1.6-4-1.6-.5-1.4-1.3-1.8-1.3-1.8-1.1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.8 1.3 3.5 1 .1-.8.4-1.3.8-1.6-2.7-.3-5.5-1.3-5.5-5.9 0-1.3.5-2.4 1.2-3.2-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.3 1.2a11.5 11.5 0 0 1 6 0c2.3-1.5 3.3-1.2 3.3-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.9 1.2 3.2 0 4.6-2.8 5.6-5.5 5.9.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A12 12 0 0 0 12 .5Z"/></svg>
         在 GitHub 查看
       </a>
+    </div>
+  </div>
+</div>
+
+<div class="modal center" id="apkModal" hidden>
+  <div class="modal-mask" data-close></div>
+  <div class="modal-box apk-box" role="dialog" aria-modal="true" aria-labelledby="apkTitle">
+    <div class="modal-head">
+      <div>
+        <div class="t" id="apkTitle">安装 APK</div>
+        <div class="n" id="apkDevice">—</div>
+      </div>
+      <button class="btn-x" id="btnApkClose" type="button" data-close aria-label="关闭">✕</button>
+    </div>
+    <div class="apk-body">
+      <input type="file" id="apkFile" accept=".apk,application/vnd.android.package-archive" hidden>
+      <div class="apk-drop" id="apkDrop" role="button" tabindex="0" aria-label="选择或拖入 APK 文件">
+        <div class="apk-drop-t" id="apkDropTitle">点击选择或拖入 APK</div>
+        <div class="apk-drop-n">仅支持单个 .apk 文件，最大 2 GB</div>
+        <div class="apk-file" id="apkFileInfo" hidden></div>
+      </div>
+      <div class="apk-opts" id="apkOpts">
+        <label class="apk-opt">
+          <input type="checkbox" id="apkOptReplace" checked>
+          <span>覆盖安装<code>-r</code></span>
+          <span class="apk-opt-n">保留数据，替换同包名应用</span>
+        </label>
+        <label class="apk-opt">
+          <input type="checkbox" id="apkOptDowngrade">
+          <span>允许降级<code>-d</code></span>
+          <span class="apk-opt-n">安装版本号低于设备上已有版本的应用</span>
+        </label>
+        <label class="apk-opt">
+          <input type="checkbox" id="apkOptGrant">
+          <span>授予运行时权限<code>-g</code></span>
+          <span class="apk-opt-n">安装时授予应用声明的运行时权限</span>
+        </label>
+        <label class="apk-opt">
+          <input type="checkbox" id="apkOptTest">
+          <span>允许测试包<code>-t</code></span>
+          <span class="apk-opt-n">安装标有 testOnly 的 APK</span>
+        </label>
+      </div>
+      <div class="apk-progress" id="apkProgress" hidden>
+        <div class="apk-bar" id="apkBar"><div class="apk-bar-fill" id="apkBarFill"></div></div>
+        <div class="apk-status" id="apkStatus" role="status"></div>
+      </div>
+      <div class="apk-result" id="apkResult" hidden>
+        <div class="apk-result-t" id="apkResultTitle"></div>
+        <div class="apk-result-m" id="apkResultMsg"></div>
+        <pre class="apk-detail" id="apkDetail" hidden></pre>
+      </div>
+    </div>
+    <div class="apk-foot">
+      <button class="btn-secondary" id="btnApkCancel" type="button">关闭</button>
+      <button class="btn-primary" id="btnApkStart" type="button" disabled>开始安装</button>
     </div>
   </div>
 </div>
@@ -1045,6 +1203,7 @@ html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
     renderDeviceTrigger();
     renderStatePill();
     updateDisconnectButton();
+    if(!$('apkModal').hidden) apkRenderModal();
     const menuSig = signature + '|' + state.serial;
     if(menuSig !== deviceMenuSignature){
       renderDeviceMenu();
@@ -1647,6 +1806,349 @@ html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
     pushLog('save', '保存截图 ' + name);
   });
 
+  /* ---------------- 安装 APK ---------------- */
+  const APK_MAX_BYTES = 2 * 1024 * 1024 * 1024;
+  const APK_OPTS_KEY = 'tv.apkOptions';
+  const apkModal = $('apkModal');
+  const apkDevice = $('apkDevice');
+  const apkFileInput = $('apkFile');
+  const apkDrop = $('apkDrop');
+  const apkDropTitle = $('apkDropTitle');
+  const apkFileInfo = $('apkFileInfo');
+  const apkOpts = $('apkOpts');
+  const apkProgress = $('apkProgress');
+  const apkBar = $('apkBar');
+  const apkBarFill = $('apkBarFill');
+  const apkStatus = $('apkStatus');
+  const apkResult = $('apkResult');
+  const apkResultTitle = $('apkResultTitle');
+  const apkResultMsg = $('apkResultMsg');
+  const apkDetail = $('apkDetail');
+  const btnApk = $('btnApk');
+  const btnApkClose = $('btnApkClose');
+  const btnApkCancel = $('btnApkCancel');
+  const btnApkStart = $('btnApkStart');
+  const APK_OPT_BOXES = {
+    replace: $('apkOptReplace'),
+    downgrade: $('apkOptDowngrade'),
+    grant: $('apkOptGrant'),
+    test: $('apkOptTest'),
+  };
+
+  let apkFile = null;
+  let apkBusy = false;
+  let apkPhase = 'idle';   // idle | upload | install
+  let apkTarget = null;
+  let apkXhr = null;
+  let apkOptions = {replace: true, downgrade: false, grant: false, test: false};
+  try{
+    const savedOpts = JSON.parse(localStorage.getItem(APK_OPTS_KEY) || '{}');
+    Object.keys(apkOptions).forEach((k) => {
+      if(savedOpts && typeof savedOpts[k] === 'boolean') apkOptions[k] = savedOpts[k];
+    });
+  }catch(e){ /* 忽略损坏的本地设置 */ }
+  Object.keys(APK_OPT_BOXES).forEach((k) => {
+    APK_OPT_BOXES[k].checked = apkOptions[k];
+    APK_OPT_BOXES[k].addEventListener('change', () => {
+      apkOptions[k] = APK_OPT_BOXES[k].checked;
+      localStorage.setItem(APK_OPTS_KEY, JSON.stringify(apkOptions));
+    });
+  });
+
+  function fmtBytes(n){
+    if(n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+    if(n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+    if(n >= 1024) return (n / 1024).toFixed(1) + ' KB';
+    return n + ' B';
+  }
+
+  function apkResetResult(){
+    apkResult.hidden = true;
+    apkResult.className = 'apk-result';
+    apkResultTitle.textContent = '';
+    apkResultMsg.textContent = '';
+    apkDetail.textContent = '';
+    apkDetail.hidden = true;
+  }
+
+  function apkShowResult(ok, message, detail){
+    apkResult.className = 'apk-result ' + (ok ? 'ok' : 'err');
+    apkResultTitle.textContent = ok ? '安装成功' : '安装失败';
+    apkResultMsg.textContent = message || '';
+    const raw = (detail || '').trim();
+    const showDetail = !ok && !!raw;
+    apkDetail.textContent = showDetail ? raw : '';
+    apkDetail.hidden = !showDetail;
+    apkResult.hidden = false;
+  }
+
+  function apkRenderFile(){
+    if(apkFile){
+      apkFileInfo.textContent = apkFile.name + '  ·  ' + fmtBytes(apkFile.size);
+      apkFileInfo.title = apkFile.name;
+      apkFileInfo.hidden = false;
+      apkDropTitle.textContent = '点击更换或拖入其他 APK';
+    }else{
+      apkFileInfo.textContent = '';
+      apkFileInfo.title = '';
+      apkFileInfo.hidden = true;
+      apkDropTitle.textContent = '点击选择或拖入 APK';
+    }
+  }
+
+  function apkRenderModal(){
+    let text;
+    let bad = false;
+    let online = false;
+    if(apkBusy && apkTarget){
+      text = '目标设备：' + apkTarget.label;
+    }else{
+      const cur = state.devices.find(d => d.serial === state.serial);
+      online = !!cur && cur.state === 'device';
+      if(!state.serial){
+        text = '未检测到设备，请先连接设备';
+        bad = true;
+      }else if(!cur){
+        text = '设备已离线：' + state.serial;
+        bad = true;
+      }else if(cur.state !== 'device'){
+        text = '设备状态异常（' + (cur.state || '未知') + '）：' + (cur.model || cur.serial);
+        bad = true;
+      }else{
+        text = '目标设备：' + (cur.model || cur.serial) + ' · ' + cur.serial;
+      }
+    }
+    apkDevice.textContent = text;
+    apkDevice.classList.toggle('err', bad);
+
+    btnApkClose.disabled = apkBusy;
+    btnApkCancel.disabled = apkBusy;
+    apkFileInput.disabled = apkBusy;
+    apkDrop.classList.toggle('disabled', apkBusy);
+    apkDrop.tabIndex = apkBusy ? -1 : 0;
+    apkOpts.classList.toggle('locked', apkBusy);
+    Object.keys(APK_OPT_BOXES).forEach((k) => { APK_OPT_BOXES[k].disabled = apkBusy; });
+    btnApkStart.disabled = apkBusy || !online || !apkFile;
+    btnApkStart.textContent = apkBusy
+      ? (apkPhase === 'upload' ? '上传中…' : '安装中…')
+      : '开始安装';
+  }
+
+  function apkResetModal(){
+    apkFile = null;
+    apkFileInput.value = '';
+    apkXhr = null;
+    apkPhase = 'idle';
+    apkTarget = null;
+    apkResetResult();
+    apkProgress.hidden = true;
+    apkBar.classList.remove('busy');
+    apkBarFill.style.width = '0%';
+    apkStatus.textContent = '';
+    apkRenderFile();
+    apkRenderModal();
+  }
+
+  function openApkModal(){
+    if(apkBusy) return;
+    apkResetModal();
+    apkModal.hidden = false;
+    apkRenderModal();
+    try{ apkDrop.focus(); }catch(e){}
+  }
+
+  function closeApkModal(){
+    if(apkBusy) return;
+    apkModal.hidden = true;
+    apkResetModal();
+    try{ btnApk.focus(); }catch(e){}
+  }
+
+  function apkSetFile(file){
+    if(apkBusy || !file) return;
+    if(!/\.apk$/i.test(file.name || '')){
+      showToast('请选择 .apk 文件', true);
+      return;
+    }
+    if(file.size <= 0){
+      showToast('APK 文件为空', true);
+      return;
+    }
+    if(file.size > APK_MAX_BYTES){
+      showToast('APK 文件过大，最大支持 2 GB', true);
+      return;
+    }
+    apkFile = file;
+    apkResetResult();
+    apkProgress.hidden = true;
+    apkRenderFile();
+    apkRenderModal();
+  }
+
+  btnApk.addEventListener('click', () => {
+    btnApk.blur();
+    openApkModal();
+  });
+  btnApkClose.addEventListener('click', closeApkModal);
+  btnApkCancel.addEventListener('click', closeApkModal);
+  apkModal.querySelector('.modal-mask').addEventListener('click', closeApkModal);
+  document.addEventListener('keydown', (e) => {
+    if(!apkModal.hidden && e.key === 'Escape'){
+      e.preventDefault();
+      e.stopPropagation();
+      closeApkModal();
+    }
+  }, true);
+
+  apkDrop.addEventListener('click', () => {
+    if(!apkBusy) apkFileInput.click();
+  });
+  apkDrop.addEventListener('keydown', (e) => {
+    if((e.key === 'Enter' || e.key === ' ') && !apkBusy){
+      e.preventDefault();
+      apkFileInput.click();
+    }
+  });
+  apkFileInput.addEventListener('change', () => {
+    const file = apkFileInput.files && apkFileInput.files[0];
+    apkFileInput.value = '';
+    if(file) apkSetFile(file);
+  });
+  apkDrop.addEventListener('dragenter', (e) => {
+    e.preventDefault();
+    if(!apkBusy) apkDrop.classList.add('drag');
+  });
+  apkDrop.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    if(!apkBusy) apkDrop.classList.add('drag');
+  });
+  apkDrop.addEventListener('dragleave', (e) => {
+    if(!apkDrop.contains(e.relatedTarget)) apkDrop.classList.remove('drag');
+  });
+  apkDrop.addEventListener('drop', (e) => {
+    e.preventDefault();
+    apkDrop.classList.remove('drag');
+    if(apkBusy) return;
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if(file) apkSetFile(file);
+  });
+
+  function apkUpdateProgress(loaded, total){
+    const pct = total > 0 ? Math.min(100, Math.round(loaded / total * 100)) : 0;
+    apkBar.classList.remove('busy');
+    apkBarFill.style.width = pct + '%';
+    apkStatus.textContent = '正在上传到电脑… ' + pct + '%（'
+      + fmtBytes(loaded) + ' / ' + fmtBytes(total) + '）';
+  }
+
+  function apkUploadedToServer(){
+    apkPhase = 'install';
+    apkBar.classList.add('busy');
+    apkBarFill.style.width = '100%';
+    apkStatus.textContent = '上传完成，正在推送到设备并安装（Wi-Fi 可能较慢）…';
+    btnApkStart.textContent = '安装中…';
+  }
+
+  function apkUpload(serial, file, options, onProgress, onUploaded){
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      apkXhr = xhr;
+      const params = ['serial=' + encodeURIComponent(serial)];
+      ['replace', 'downgrade', 'grant', 'test'].forEach((k) => {
+        params.push(k + '=' + (options[k] ? '1' : '0'));
+      });
+      xhr.open('POST', '/api/install?' + params.join('&'));
+      xhr.setRequestHeader('Content-Type', 'application/vnd.android.package-archive');
+      xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name));
+      xhr.timeout = 30 * 60 * 1000;
+      xhr.upload.onprogress = (ev) => {
+        if(ev.lengthComputable && typeof onProgress === 'function') onProgress(ev.loaded, ev.total);
+      };
+      xhr.upload.onload = () => {
+        if(typeof onUploaded === 'function') onUploaded();
+      };
+      xhr.onload = () => {
+        let data = null;
+        try{ data = JSON.parse(xhr.responseText || '{}'); }catch(e){ /* 非 JSON 响应 */ }
+        if(data && typeof data === 'object'){
+          if(!data.ok && !data.error && data.message) data.error = data.message;
+          resolve(data);
+        }else{
+          reject(new Error('服务返回异常（HTTP ' + xhr.status + '）'));
+        }
+      };
+      xhr.onerror = () => { reject(new Error('上传失败，请确认服务仍在运行')); };
+      xhr.ontimeout = () => { reject(new Error('上传或安装超时')); };
+      xhr.onabort = () => { reject(new Error('安装请求已取消')); };
+      xhr.send(file);
+    });
+  }
+
+  btnApkStart.addEventListener('click', async () => {
+    if(apkBusy) return;
+    btnApkStart.blur();
+    const serial = state.serial;
+    const cur = state.devices.find(d => d.serial === serial);
+    if(!serial || !cur || cur.state !== 'device'){
+      showToast('未检测到可用设备', true);
+      apkRenderModal();
+      return;
+    }
+    if(!apkFile){
+      showToast('请先选择 APK 文件', true);
+      return;
+    }
+    const file = apkFile;
+    const options = Object.assign({}, apkOptions);
+    apkTarget = {serial, label: (cur.model || cur.serial) + ' · ' + serial};
+    apkBusy = true;
+    apkPhase = 'upload';
+    apkResetResult();
+    apkProgress.hidden = false;
+    apkBar.classList.remove('busy');
+    apkBarFill.style.width = '0%';
+    apkStatus.textContent = '准备上传…';
+    apkRenderModal();
+    const t0 = performance.now();
+    pushLog('apk', '开始安装 ' + file.name + '（' + fmtBytes(file.size) + '）→ ' + serial);
+    try{
+      const r = await apkUpload(serial, file, options, apkUpdateProgress, apkUploadedToServer);
+      const cost = Math.max(0, Math.round(performance.now() - t0));
+      apkProgress.hidden = true;
+      if(r && r.ok){
+        apkShowResult(true, file.name + ' · ' + fmtBytes(file.size)
+          + ' · 耗时 ' + (cost / 1000).toFixed(1) + ' s', '');
+        pushLog('apk', '安装成功 ' + file.name + ' · ' + cost + ' ms');
+        showToast('安装成功：' + file.name);
+      }else{
+        const msg = (r && (r.message || r.error)) || '安装失败';
+        apkShowResult(false, msg, (r && r.detail) || '');
+        pushLog('apk', '安装失败 ' + file.name + '：' + msg, true);
+        showToast('安装失败：' + msg, true);
+      }
+      refreshInfo();
+    }catch(e){
+      const msg = String((e && e.message) || e || '未知错误');
+      apkProgress.hidden = true;
+      apkShowResult(false, msg, '');
+      pushLog('apk', '安装失败 ' + file.name + '：' + msg, true);
+      showToast('安装失败：' + msg, true);
+    }finally{
+      apkBusy = false;
+      apkPhase = 'idle';
+      apkTarget = null;
+      apkXhr = null;
+      apkRenderModal();
+    }
+  });
+
+  window.addEventListener('beforeunload', (e) => {
+    if(apkBusy){
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
+
   /* ---------------- 键盘映射 ---------------- */
   /* 电脑键盘 -> keycode；只有面板上存在的按键才有映射 */
   const KEYMAP = {
@@ -1666,7 +2168,7 @@ html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
 
   let keyboardPending = 0;
   window.addEventListener('keydown', (e) => {
-    if(!rateMenu.hidden || !deviceMenu.hidden || !aboutModal.hidden) return;
+    if(!rateMenu.hidden || !deviceMenu.hidden || !aboutModal.hidden || !apkModal.hidden) return;
     const tag = (e.target.tagName || '').toLowerCase();
     if(tag === 'input' || tag === 'textarea' || tag === 'select') return;
     const code = KEYMAP[e.key];
@@ -1705,6 +2207,7 @@ html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
       $('mModel').textContent = '—';
       $('mAndroid').textContent = '—';
       $('mActivity').textContent = '—';
+      $('mActivity').title = '';
       return;
     }
     if(shownInfoSerial !== serial){
@@ -1713,6 +2216,7 @@ html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
       $('mModel').textContent = (local && local.model) || '—';
       $('mAndroid').textContent = '—';
       $('mActivity').textContent = '—';
+      $('mActivity').title = '';
       shownInfoSerial = serial;
     }
     try{
@@ -1721,6 +2225,7 @@ html[data-theme="light"] .about-repo-btn:hover{background:rgba(31,111,235,.14);}
       $('mModel').textContent = r.model || '—';
       $('mAndroid').textContent = (r.android || '—') + (r.sdk ? '  ·  API ' + r.sdk : '');
       $('mActivity').textContent = r.activity || '—';
+      $('mActivity').title = r.activity || '';
     }catch(e){ /* 静默 */ }
   }
 
